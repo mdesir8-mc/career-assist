@@ -74,6 +74,8 @@ typed client). pgvector enabled once with `CREATE EXTENSION vector;`.
   ~1 hop out (learnable adjacents); 3+ hops out = wrong-fit, not stretch. pgvector
   + Sonnet still do candidate prefilter and the prose rationale; graphify supplies
   the structured adjacency the three-axis score reasons over.
+  - Graph refresh: **nightly after ingest** to start (reuses the daily cron);
+    revisit incremental-per-listing if intra-day freshness matters.
 
 ## Pipeline
 
