@@ -1,4 +1,6 @@
+import ProfilePage from "./pages/ProfilePage";
+
 export default function App() {
-  // TODO: routes — Profile, Matches feed, Actions/Pipeline
-  return <h1>Career Assist</h1>;
+  // TODO: add Matches feed + Actions/Pipeline routes as those land.
+  return <ProfilePage />;
 }
