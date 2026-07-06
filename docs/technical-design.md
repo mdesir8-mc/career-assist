@@ -1,7 +1,7 @@
 # Career Assist — Technical Design
 
 First written: 2026-07-06
-Last updated: 2026-07-06 (decisions: Opus profile bootstrap, graphify skill graph)
+Last updated: 2026-07-06 (build order step 2 done: profile CRUD + parse + UI)
 
 ## Summary
 
@@ -132,11 +132,24 @@ is a *learning target*; a high-fit / low-stretch role is a *safe fallback*.
 
 ## Build order
 
-1. Repo scaffold + db + migrations → server boots, migrate runs.
-2. Profile + skill/bullet CRUD → seed my real data.
+1. Repo scaffold + db + migrations → server boots, migrate runs. ✅
+2. Profile + skill/bullet CRUD → seed my real data. ✅ (CRUD + Opus parse + editor
+   UI, verified end-to-end against local pgvector)
 3. Ingest one board → rows land, embeddings set.
 4. Match scorer → ranked list, rationale reads sane.
 5. Action generation → draft uses my bullets.
+
+## Local dev
+
+Throwaway pgvector container (mirrors window-shopping's `ws-throwaway` pattern):
+
+```
+docker run -d --name ca-throwaway -e POSTGRES_PASSWORD=ca -e POSTGRES_DB=career_assist \
+  -p 5434:5432 pgvector/pgvector:pg16
+```
+
+`server/.env` points `DATABASE_URL` at it. `npm --prefix server run prisma:migrate`
+then `npm --prefix server run dev`. Prod DB is Neon (set `DATABASE_URL` there).
 
 ## Relationship to window-shopping
 
