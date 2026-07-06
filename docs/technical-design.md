@@ -139,7 +139,9 @@ is a *learning target*; a high-fit / low-stretch role is a *safe fallback*.
    UI, verified end-to-end against local pgvector)
 3. Ingest one board → rows land, embeddings set. ✅ (Ashby adapter + Voyage
    1024-d embeddings, verified vs local pgvector)
-4. Match scorer → ranked list, rationale reads sane.
+4. Match scorer → ranked list, rationale reads sane. ✅ Sonnet 3-axis scoring
+   (`matcher.ts` + `score-matches.ts`), verified vs 24 local listings. TODO 4b:
+   embedding prefilter + graphify skill-adjacency for structured stretch.
 5. Action generation → draft uses my bullets.
 
 ## Local dev
