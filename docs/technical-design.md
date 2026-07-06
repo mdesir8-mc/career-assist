@@ -1,7 +1,7 @@
 # Career Assist — Technical Design
 
 First written: 2026-07-06
-Last updated: 2026-07-06
+Last updated: 2026-07-06 (decisions: Opus profile bootstrap, graphify skill graph)
 
 ## Summary
 
@@ -64,8 +64,21 @@ Embeddings live in `vector(1536)` columns on `Skill` and `Listing`, managed via
 raw SQL (Prisma models the rest; the vector column is set/queried outside the
 typed client). pgvector enabled once with `CREATE EXTENSION vector;`.
 
+## Decided
+
+- **Profile bootstrap** — parse an existing resume PDF + LinkedIn export with Opus
+  into skills + experience bullets + roles, then hand-edit. Kills the cold-start
+  typing friction. See `services/profile-parse.ts` (TODO).
+- **Match engine** — reuse **graphify** to build a skill-adjacency graph from the
+  profile + saved JDs. `fit` = JD skills you already have; `stretch` = JD skills
+  ~1 hop out (learnable adjacents); 3+ hops out = wrong-fit, not stretch. pgvector
+  + Sonnet still do candidate prefilter and the prose rationale; graphify supplies
+  the structured adjacency the three-axis score reasons over.
+
 ## Pipeline
 
+0. **Bootstrap** (`services/profile-parse.ts`, once) — Opus parses resume +
+   LinkedIn export → Profile/Skill/ExperienceBullet rows for review.
 1. **Ingest** (`jobs/pull-listings.ts`, daily) — each board adapter fetches a
    company's public ATS JSON, normalizes to `RawListing`, upserts. Embed each JD.
    v1 adapter: Ashby (`posting-api/job-board/{slug}`). Lever + Greenhouse share
@@ -112,8 +125,6 @@ is a *learning target*; a high-fit / low-stretch role is a *safe fallback*.
   OpenAI vs local. Affects `EMBED_DIM` (schema uses 1536 as placeholder).
 - **Listing sources** — which companies' boards to seed first? Curated list of
   target employers, or a broader aggregator (Adzuna / USAJobs) as a second tier?
-- **Profile ingestion** — hand-enter, or bootstrap by parsing an existing resume
-  / LinkedIn export with Opus, then let me edit?
 - **Staleness** — postings get filled. Reuse window-shopping's staleness-dot
   pattern to flag matches whose listing hasn't been re-seen in N pulls.
 
