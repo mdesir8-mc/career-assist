@@ -60,9 +60,10 @@ See `server/prisma/schema.prisma`. Core tables:
 - `Match` — fit / stretch / odds (0..100), rationale, gaps[]. One per listing.
 - `Action` — type (resume/cover/quest/next_step), payload (JSON), status.
 
-Embeddings live in `vector(1536)` columns on `Skill` and `Listing`, managed via
-raw SQL (Prisma models the rest; the vector column is set/queried outside the
-typed client). pgvector enabled once with `CREATE EXTENSION vector;`.
+Embeddings live in `vector(1024)` columns on `Skill` and `Listing` (Voyage
+`voyage-3.5`), managed via raw SQL (Prisma models the rest; the vector column is
+set/queried outside the typed client). pgvector enabled once with
+`CREATE EXTENSION vector;`.
 
 ## Decided
 
@@ -123,8 +124,9 @@ is a *learning target*; a high-fit / low-stretch role is a *safe fallback*.
 
 ## Open questions
 
-- **Embedding provider** — Anthropic has no embeddings endpoint. Voyage vs
-  OpenAI vs local. Affects `EMBED_DIM` (schema uses 1536 as placeholder).
+- ~~**Embedding provider**~~ — resolved: **Voyage** (`voyage-3.5`, 1024-d),
+  Anthropic's recommended partner. `EMBED_DIM` = 1024; `vector(1024)` columns on
+  `Listing` + `Skill` (migration `add_embeddings`), HNSW cosine indexes.
 - **Listing sources** — which companies' boards to seed first? Curated list of
   target employers, or a broader aggregator (Adzuna / USAJobs) as a second tier?
 - **Staleness** — postings get filled. Reuse window-shopping's staleness-dot
@@ -135,7 +137,8 @@ is a *learning target*; a high-fit / low-stretch role is a *safe fallback*.
 1. Repo scaffold + db + migrations → server boots, migrate runs. ✅
 2. Profile + skill/bullet CRUD → seed my real data. ✅ (CRUD + Opus parse + editor
    UI, verified end-to-end against local pgvector)
-3. Ingest one board → rows land, embeddings set.
+3. Ingest one board → rows land, embeddings set. ✅ (Ashby adapter + Voyage
+   1024-d embeddings, verified vs local pgvector)
 4. Match scorer → ranked list, rationale reads sane.
 5. Action generation → draft uses my bullets.
 
