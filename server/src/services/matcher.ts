@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Match } from "../../../shared/types";
+import { extractJson } from "../lib/json";
 
 const anthropic = new Anthropic();
 const MODEL = "claude-sonnet-5"; // scoring is high-volume — use Sonnet, not Opus
@@ -68,14 +69,4 @@ function clampScore(n: unknown): number {
   const v = Math.round(Number(n));
   if (!Number.isFinite(v)) throw new Error("scoreListing: axis not a number");
   return Math.min(100, Math.max(0, v));
-}
-
-// Sonnet is told to return bare JSON, but strip a ```json fence if one slips in.
-function extractJson(text: string): string {
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (fenced) return fenced[1].trim();
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start === -1 || end === -1) throw new Error("scoreListing: no JSON in response");
-  return text.slice(start, end + 1);
 }

@@ -142,7 +142,9 @@ is a *learning target*; a high-fit / low-stretch role is a *safe fallback*.
 4. Match scorer → ranked list, rationale reads sane. ✅ Sonnet 3-axis scoring
    (`matcher.ts` + `score-matches.ts`), verified vs 24 local listings. TODO 4b:
    embedding prefilter + graphify skill-adjacency for structured stretch.
-5. Action generation → draft uses my bullets.
+5. Action generation → draft uses my bullets. ✅ Opus on-demand resume/cover/
+   quest/next_step (`services/actions.ts`), assembled from bullet atoms; verified
+   the resume draws real bullets and the quest targets the match's skill gaps.
 
 ## Local dev
 

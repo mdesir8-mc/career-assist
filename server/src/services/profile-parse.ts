@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ExperienceBullet, Skill } from "../../../shared/types";
+import { extractJson } from "../lib/json";
 
 const anthropic = new Anthropic();
 const MODEL = "claude-opus-4-8"; // one-time bootstrap, quality > cost
@@ -46,14 +47,4 @@ export async function parseProfile(resumeText: string, linkedinText?: string): P
     throw new Error("parseProfile: model returned unexpected shape");
   }
   return draft;
-}
-
-// Opus is told to return bare JSON, but strip a ```json fence if one slips in.
-function extractJson(text: string): string {
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (fenced) return fenced[1].trim();
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start === -1 || end === -1) throw new Error("parseProfile: no JSON in response");
-  return text.slice(start, end + 1);
 }
