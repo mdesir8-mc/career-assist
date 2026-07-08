@@ -2,10 +2,15 @@ import "dotenv/config";
 import { prisma } from "../lib/prisma";
 import { scoreListing } from "../services/matcher";
 import { buildProfileSummary } from "../services/profile-summary";
+import { embed, toVectorLiteral } from "../services/embeddings";
+
+// Score at most this many listings per run — the Sonnet-spend ceiling.
+const SCORE_LIMIT = Number(process.env.SCORE_LIMIT ?? 50);
 
 // Cron entrypoint: score listings that don't yet have a Match. Runs after
-// pull-listings. In v1 we score all unscored; once volume grows, prefilter by
-// embedding similarity (top-N nearest the profile) to bound LLM spend.
+// pull-listings. Prefilter: embed the profile as a query vector and score the
+// SCORE_LIMIT listings nearest it in embedding space, so a large feed spends the
+// LLM budget on the most relevant postings first (un-embedded rows sort last).
 export async function scoreMatches() {
   const profile = await prisma.profile.findFirst({
     include: { skills: true, bullets: true, preferences: true },
@@ -13,7 +18,13 @@ export async function scoreMatches() {
   if (!profile) throw new Error("no profile — seed one first");
 
   const summary = buildProfileSummary(profile);
-  const unscored = await prisma.listing.findMany({ where: { match: null }, take: 50 });
+  const profileVec = toVectorLiteral(await embed(summary, "query"));
+  const unscored = await prisma.$queryRaw<{ id: string; title: string; jdText: string }[]>`
+    SELECT id, title, "jdText" FROM "Listing" l
+    WHERE NOT EXISTS (SELECT 1 FROM "Match" m WHERE m."listingId" = l.id)
+    ORDER BY l.embedding <=> ${profileVec}::vector NULLS LAST
+    LIMIT ${SCORE_LIMIT}
+  `;
 
   let scored = 0;
   let failed = 0;

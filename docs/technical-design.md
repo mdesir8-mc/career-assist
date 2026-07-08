@@ -70,13 +70,24 @@ set/queried outside the typed client). pgvector enabled once with
 - **Profile bootstrap** — parse an existing resume PDF + LinkedIn export with Opus
   into skills + experience bullets + roles, then hand-edit. Kills the cold-start
   typing friction. See `services/profile-parse.ts` (TODO).
-- **Match engine** — reuse **graphify** to build a skill-adjacency graph from the
-  profile + saved JDs. `fit` = JD skills you already have; `stretch` = JD skills
-  ~1 hop out (learnable adjacents); 3+ hops out = wrong-fit, not stretch. pgvector
-  + Sonnet still do candidate prefilter and the prose rationale; graphify supplies
-  the structured adjacency the three-axis score reasons over.
-  - Graph refresh: **nightly after ingest** to start (reuses the daily cron);
-    revisit incremental-per-listing if intra-day freshness matters.
+- **Match engine** — Sonnet scores fit/stretch/odds holistically from the profile
+  summary + JD; pgvector prefilters candidates. `fit` = JD skills you already have;
+  `stretch` = skills ~1 hop out (learnable adjacents); 3+ hops = wrong-fit.
+  - **Prefilter (shipped, 4b-1):** embed the profile as a query vector, score the
+    `SCORE_LIMIT` listings nearest it in pgvector first — bounds Sonnet spend on a
+    large feed.
+  - **Structured skill-adjacency (tried + reverted, 4b-2):** the original plan was
+    to reuse **graphify** for a skill-adjacency graph feeding stretch. graphify
+    turned out to be a batch KG tool (offline pipeline → `graphify-out/graph.json`),
+    a poor fit for per-listing runtime scoring. Tried a lightweight substitute —
+    cosine of each profile skill to the JD vector, fed to the matcher as a
+    have/near/far block. **Reverted: it regressed quality.** Whole-JD embeddings are
+    dominated by generic posting language, so every skill lands in a narrow
+    ~0.55-0.71 band that all reads "aligned", which inflated `fit` on wrong-fit
+    roles (Linear Product Support 15→25). Sonnet-holistic stretch already captures
+    the one real signal (e.g. Airflow standing out for an Airflow role). Revisit
+    only with per-JD-skill extraction (needs its own LLM step) or for cross-listing
+    gap aggregation (quests). `Skill.embedding` column stays for that future work.
 
 ## Pipeline
 
@@ -140,8 +151,8 @@ is a *learning target*; a high-fit / low-stretch role is a *safe fallback*.
 3. Ingest one board → rows land, embeddings set. ✅ (Ashby adapter + Voyage
    1024-d embeddings, verified vs local pgvector)
 4. Match scorer → ranked list, rationale reads sane. ✅ Sonnet 3-axis scoring
-   (`matcher.ts` + `score-matches.ts`), verified vs 24 local listings. TODO 4b:
-   embedding prefilter + graphify skill-adjacency for structured stretch.
+   (`matcher.ts` + `score-matches.ts`). 4b-1 embedding prefilter ✅ (bounds spend).
+   4b-2 embedding skill-adjacency tried + reverted (regressed fit — see Decided).
 5. Action generation → draft uses my bullets. ✅ Opus on-demand resume/cover/
    quest/next_step (`services/actions.ts`), assembled from bullet atoms; verified
    the resume draws real bullets and the quest targets the match's skill gaps.
