@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   useAddBullet,
   useAddSkill,
@@ -9,6 +10,7 @@ import {
   useProfile,
   useSaveIdentity,
   useSavePreferences,
+  useUpdateBullet,
   useUpdateSkill,
 } from "../api/profile";
 import type { ExperienceBullet, Preferences, Skill, SkillLevel } from "../../shared/types";
@@ -381,13 +383,15 @@ function Skills({ skills, isSearching }: { skills: Skill[]; isSearching: boolean
   const del = useDeleteSkill();
   const update = useUpdateSkill();
 
-  const sorted = useMemo(
-    () =>
-      [...skills].sort(
-        (a, b) => (b.weight ?? 0) - (a.weight ?? 0) || a.name.localeCompare(b.name),
-      ),
-    [skills],
-  );
+  const sorted = useMemo(() => {
+    const rank: Record<SkillLevel, number> = { expert: 0, working: 1, learning: 2 };
+    return [...skills].sort(
+      (a, b) =>
+        rank[a.level] - rank[b.level] ||
+        (b.weight ?? 0) - (a.weight ?? 0) ||
+        a.name.localeCompare(b.name),
+    );
+  }, [skills]);
 
   const submit = () => {
     if (!name) return;
@@ -476,19 +480,24 @@ function SkillRow({
   onDelete: () => void;
 }) {
   const [popoverOpen, setPopoverOpen] = useState(false);
-  const w = Math.max(0.05, Math.min(1, skill.weight ?? 0.5));
 
   return (
-    <div className="skill">
+    <div
+      className="skill"
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+      title="Edit details"
+    >
       <span className="skill__idx">{(idx + 1).toString().padStart(2, "0")}</span>
       <span className="skill__name">
-        <button
-          className="skill__name-btn"
-          onClick={onOpen}
-          title="Edit details"
-        >
-          {skill.name}
-        </button>
+        <span className="skill__name-btn">{skill.name}</span>
         <LevelChip
           level={skill.level}
           open={popoverOpen}
@@ -500,14 +509,14 @@ function SkillRow({
           onDismiss={() => setPopoverOpen(false)}
         />
       </span>
-      <span
-        className="skill__meter"
-        title={`weight ${Math.round(w * 100)}%`}
-        aria-label={`weight ${Math.round(w * 100)} percent`}
+      <button
+        className="skill__delete"
+        onClick={(e) => {
+          e.stopPropagation();
+          onDelete();
+        }}
+        aria-label="delete skill"
       >
-        <span className="skill__meter-fill" style={{ transform: `scaleX(${w})` }} />
-      </span>
-      <button className="skill__delete" onClick={onDelete} aria-label="delete skill">
         ×
       </button>
     </div>
@@ -566,7 +575,10 @@ function LevelChip({
               role="option"
               aria-selected={l === level}
               className="popover__item"
-              onClick={() => onSelect(l)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelect(l);
+              }}
             >
               {l}
             </button>
@@ -578,6 +590,18 @@ function LevelChip({
 }
 
 /* ---------------------------------------------------------------------- */
+
+const MODAL_EXIT_MS = 220;
+
+function useModalExit(cb: () => void) {
+  const [closing, setClosing] = useState(false);
+  const close = (fn: () => void = cb) => {
+    if (closing) return;
+    setClosing(true);
+    setTimeout(fn, MODAL_EXIT_MS);
+  };
+  return { closing, close };
+}
 
 function SkillModal({
   skill,
@@ -594,22 +618,29 @@ function SkillModal({
   const [level, setLevel] = useState<SkillLevel>(skill.level);
   const [weight, setWeight] = useState<number>(skill.weight ?? 0.5);
   const [evidenceUrl, setEvidenceUrl] = useState(skill.evidenceUrl ?? "");
+  const { closing, close } = useModalExit(onClose);
 
   useEffect(() => {
-    const onEsc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onEsc = (e: KeyboardEvent) => e.key === "Escape" && close();
     document.addEventListener("keydown", onEsc);
     return () => document.removeEventListener("keydown", onEsc);
-  }, [onClose]);
+  }, [close]);
 
-  return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+  return createPortal(
+    <div className="modal-overlay" data-closing={closing} onClick={() => close()}>
+      <div
+        className="modal"
+        data-closing={closing}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+      >
         <header className="modal__head">
           <div>
             <span className="modal__num">§01 · Skill entry</span>
             <h3 className="modal__title">{skill.name}</h3>
           </div>
-          <button className="modal__close" onClick={onClose} aria-label="close">×</button>
+          <button className="modal__close" onClick={() => close()} aria-label="close">×</button>
         </header>
 
         <div className="modal__body">
@@ -668,19 +699,21 @@ function SkillModal({
         </div>
 
         <footer className="modal__foot">
-          <button className="btn btn--ghost" onClick={onDelete}>Delete</button>
+          <button className="btn btn--ghost" onClick={() => close(onDelete)}>Delete</button>
           <div style={{ display: "flex", gap: 10 }}>
-            <button className="btn" onClick={onClose}>Cancel</button>
+            <button className="btn" onClick={() => close()}>Cancel</button>
             <button
               className="btn btn--primary"
               disabled={!name.trim()}
               onClick={() =>
-                onSave({
-                  name: name.trim(),
-                  level,
-                  weight,
-                  evidenceUrl: evidenceUrl.trim() || undefined,
-                })
+                close(() =>
+                  onSave({
+                    name: name.trim(),
+                    level,
+                    weight,
+                    evidenceUrl: evidenceUrl.trim() || undefined,
+                  }),
+                )
               }
             >
               Save changes
@@ -688,7 +721,114 @@ function SkillModal({
           </div>
         </footer>
       </div>
-    </div>
+    </div>,
+    document.body,
+  );
+}
+
+/* ---------------------------------------------------------------------- */
+
+function BulletModal({
+  bullet,
+  onClose,
+  onSave,
+  onDelete,
+}: {
+  bullet: ExperienceBullet;
+  onClose: () => void;
+  onSave: (patch: Partial<ExperienceBullet>) => void;
+  onDelete: () => void;
+}) {
+  const [role, setRole] = useState(bullet.role);
+  const [text, setText] = useState(bullet.text);
+  const [tags, setTags] = useState((bullet.tags ?? []).join(", "));
+  const { closing, close } = useModalExit(onClose);
+
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => e.key === "Escape" && close();
+    document.addEventListener("keydown", onEsc);
+    return () => document.removeEventListener("keydown", onEsc);
+  }, [close]);
+
+  const parsedTags = tags
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  return createPortal(
+    <div className="modal-overlay" data-closing={closing} onClick={() => close()}>
+      <div
+        className="modal"
+        data-closing={closing}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+      >
+        <header className="modal__head">
+          <div>
+            <span className="modal__num">§02 · Experience bullet</span>
+            <h3 className="modal__title">{bullet.role}</h3>
+          </div>
+          <button className="modal__close" onClick={() => close()} aria-label="close">×</button>
+        </header>
+
+        <div className="modal__body">
+          <div className="field-group">
+            <span className="field-group__label">Role</span>
+            <input
+              className="field"
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+              autoFocus
+            />
+          </div>
+
+          <div className="field-group">
+            <span className="field-group__label">Accomplishment</span>
+            <textarea
+              className="field"
+              rows={4}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Verb, object, measurable result"
+            />
+          </div>
+
+          <div className="field-group">
+            <span className="field-group__label">Tags</span>
+            <input
+              className="field"
+              value={tags}
+              placeholder="comma, separated, tags"
+              onChange={(e) => setTags(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <footer className="modal__foot">
+          <button className="btn btn--ghost" onClick={() => close(onDelete)}>Delete</button>
+          <div style={{ display: "flex", gap: 10 }}>
+            <button className="btn" onClick={() => close()}>Cancel</button>
+            <button
+              className="btn btn--primary"
+              disabled={!role.trim() || !text.trim()}
+              onClick={() =>
+                close(() =>
+                  onSave({
+                    role: role.trim(),
+                    text: text.trim(),
+                    tags: parsedTags,
+                  }),
+                )
+              }
+            >
+              Save changes
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -817,7 +957,9 @@ function IntakeStatus({
 function Bullets({ bullets, isSearching }: { bullets: ExperienceBullet[]; isSearching: boolean }) {
   const [role, setRole] = useState("");
   const [text, setText] = useState("");
+  const [editing, setEditing] = useState<ExperienceBullet | null>(null);
   const add = useAddBullet();
+  const update = useUpdateBullet();
   const del = useDeleteBullet();
 
   const submit = () => {
@@ -831,10 +973,26 @@ function Bullets({ bullets, isSearching }: { bullets: ExperienceBullet[]; isSear
       <div className="bullets">
         {bullets.length ? (
           bullets.map((b) => (
-            <article key={b.id} className="bullet">
+            <article
+              key={b.id}
+              className="bullet"
+              role="button"
+              tabIndex={0}
+              onClick={() => setEditing(b)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setEditing(b);
+                }
+              }}
+              title="Edit bullet"
+            >
               <button
                 className="bullet__delete"
-                onClick={() => del.mutate(b.id)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  del.mutate(b.id);
+                }}
                 aria-label="delete bullet"
               >
                 ×
@@ -858,6 +1016,21 @@ function Bullets({ bullets, isSearching }: { bullets: ExperienceBullet[]; isSear
           </p>
         )}
       </div>
+
+      {editing && (
+        <BulletModal
+          bullet={editing}
+          onClose={() => setEditing(null)}
+          onSave={(patch) => {
+            update.mutate({ id: editing.id, ...patch });
+            setEditing(null);
+          }}
+          onDelete={() => {
+            del.mutate(editing.id);
+            setEditing(null);
+          }}
+        />
+      )}
 
       <div className="addrow addrow--bullet">
         <input

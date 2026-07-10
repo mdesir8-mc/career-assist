@@ -47,6 +47,10 @@ export const useDeleteSkill = () =>
 
 export const useAddBullet = () =>
   useProfileMutation((body: Partial<ExperienceBullet>) => api.post("/api/profile/bullets", body));
+export const useUpdateBullet = () =>
+  useProfileMutation(({ id, ...body }: Partial<ExperienceBullet> & { id: string }) =>
+    api.patch(`/api/profile/bullets/${id}`, body),
+  );
 export const useDeleteBullet = () =>
   useProfileMutation((id: string) => api.delete(`/api/profile/bullets/${id}`));
 
