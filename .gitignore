@@ -5,3 +5,4 @@ node_modules
 dist
 .railway/
 docs/*.pdf
+.claude/settings.local.json

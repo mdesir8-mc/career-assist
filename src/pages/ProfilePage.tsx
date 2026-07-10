@@ -1,148 +1,785 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import {
   useAddBullet,
   useAddSkill,
   useDeleteBullet,
   useDeleteSkill,
+  useIntake,
   useProfile,
   useSaveIdentity,
   useSavePreferences,
+  useUpdateSkill,
 } from "../api/profile";
-import type { SkillLevel } from "../../shared/types";
+import type { ExperienceBullet, Preferences, Skill, SkillLevel } from "../../shared/types";
+import { classify, extractText } from "../lib/extract-text";
+
+const LEVELS: SkillLevel[] = ["learning", "working", "expert"];
+const REMOTE_OPTS: Preferences["remote"][] = ["any", "remote", "hybrid", "onsite"];
 
 export default function ProfilePage() {
   const { data: profile, isLoading } = useProfile();
-  if (isLoading || !profile) return <p>Loading…</p>;
+
+  if (isLoading || !profile) {
+    return (
+      <main className="dossier">
+        <div className="loader">Loading dossier</div>
+      </main>
+    );
+  }
+
+  const fileNo = profile.id.slice(-8).toUpperCase();
+  const today = new Date().toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
 
   return (
-    <main style={{ maxWidth: 720, margin: "2rem auto", fontFamily: "system-ui" }}>
-      <h1>Career Assist — Profile</h1>
-      <Identity
-        name={profile.name}
-        headline={profile.headline}
-        summary={profile.summary}
-      />
-      <Skills skills={profile.skills} />
-      <Bullets bullets={profile.bullets} />
-      <PreferencesForm prefs={profile.preferences} />
+    <main className="dossier">
+      <header className="masthead reveal d1">
+        <div className="masthead__meta">
+          <span>Vol. I · No. 01</span>
+          <span>Career Intelligence</span>
+        </div>
+        <h1 className="masthead__title">
+          The <em>Dossier</em>
+        </h1>
+        <div className="masthead__meta masthead__meta--right">
+          <span>File · {fileNo}</span>
+          <span>Filed · {today}</span>
+        </div>
+        <div className="masthead__strap" style={{ gridColumn: "1 / -1" }}>
+          <span>
+            Subject · <b>{profile.name || "Anonymous"}</b>
+          </span>
+          <span>
+            Skills logged · <b>{profile.skills.length.toString().padStart(2, "0")}</b>
+          </span>
+          <span>
+            Bullets on file · <b>{profile.bullets.length.toString().padStart(2, "0")}</b>
+          </span>
+          <span>
+            Classification · <b>Personal</b>
+          </span>
+        </div>
+      </header>
+
+      <div className="grid">
+        <section className="sec col--full reveal d2">
+          <Identity
+            name={profile.name}
+            headline={profile.headline}
+            summary={profile.summary}
+          />
+        </section>
+
+        <section className="sec col--full reveal d3">
+          <SectionHead
+            num="§00"
+            title={<>Intake <em>desk</em></>}
+            caption="Paste or upload — Opus files it"
+          />
+          <IntakePanel />
+        </section>
+
+        <section className="sec reveal d4">
+          <SectionHead
+            num="§01"
+            title="Skills"
+            caption="Ledger of capabilities"
+            count={profile.skills.length}
+          />
+          <Skills skills={profile.skills} />
+        </section>
+
+        <section className="sec reveal d5">
+          <SectionHead
+            num="§02"
+            title={<>Experience <em>Bullets</em></>}
+            caption="Reusable atoms"
+            count={profile.bullets.length}
+          />
+          <Bullets bullets={profile.bullets} />
+        </section>
+
+        <section className="sec col--full reveal d6">
+          <SectionHead
+            num="§03"
+            title="Preferences"
+            caption="Hard & soft constraints"
+          />
+          <PreferencesForm prefs={profile.preferences} />
+        </section>
+      </div>
+
+      <footer className="colophon reveal d7">
+        <span>
+          Set in <b>Fraunces</b>, <b>Newsreader</b>, <b>Space Mono</b>.
+        </span>
+        <span>Career Assist · v0.1 · Single-user edition</span>
+        <span>© {new Date().getFullYear()}</span>
+      </footer>
     </main>
   );
 }
+
+/* ---------------------------------------------------------------------- */
+
+function SectionHead({
+  num,
+  title,
+  caption,
+  count,
+}: {
+  num: string;
+  title: ReactNode;
+  caption?: string;
+  count?: number;
+}) {
+  return (
+    <header className="sec__head">
+      <span className="sec__num">{num}</span>
+      <h2 className="sec__title">{title}</h2>
+      <span className="sec__count">
+        {count !== undefined ? `${count.toString().padStart(2, "0")} · ` : ""}
+        {caption ?? ""}
+      </span>
+    </header>
+  );
+}
+
+/* ---------------------------------------------------------------------- */
 
 function Identity(props: { name: string; headline?: string; summary?: string }) {
   const [name, setName] = useState(props.name);
   const [headline, setHeadline] = useState(props.headline ?? "");
   const [summary, setSummary] = useState(props.summary ?? "");
   const save = useSaveIdentity();
+
+  const dirty =
+    name !== props.name ||
+    headline !== (props.headline ?? "") ||
+    summary !== (props.summary ?? "");
+
   return (
-    <section>
-      <h2>Identity</h2>
-      <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-      <input placeholder="Headline" value={headline} onChange={(e) => setHeadline(e.target.value)} />
-      <textarea placeholder="Summary" value={summary} onChange={(e) => setSummary(e.target.value)} />
-      <button onClick={() => save.mutate({ name, headline, summary })} disabled={save.isPending}>
-        Save
-      </button>
-    </section>
+    <article className="identity">
+      <span className="identity__label">Subject of file</span>
+      <input
+        className="identity__name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Your name"
+      />
+      <input
+        className="identity__headline"
+        value={headline}
+        onChange={(e) => setHeadline(e.target.value)}
+        placeholder="Headline — e.g. Data science student · SQL/Python · Tableau"
+      />
+      <textarea
+        className="identity__summary"
+        value={summary}
+        onChange={(e) => setSummary(e.target.value)}
+        placeholder="A paragraph. Who you are, what you're building toward, why the reader should want to talk to you."
+      />
+      <div className="identity__actions">
+        <button
+          className="btn btn--primary"
+          disabled={!dirty || save.isPending}
+          onClick={() => save.mutate({ name, headline, summary })}
+        >
+          {save.isPending ? "Filing…" : "Commit changes"}
+        </button>
+      </div>
+    </article>
   );
 }
 
-function Skills({ skills }: { skills: { id: string; name: string; level: SkillLevel }[] }) {
+/* ---------------------------------------------------------------------- */
+
+function Skills({ skills }: { skills: Skill[] }) {
   const [name, setName] = useState("");
   const [level, setLevel] = useState<SkillLevel>("working");
+  const [editing, setEditing] = useState<Skill | null>(null);
   const add = useAddSkill();
   const del = useDeleteSkill();
+  const update = useUpdateSkill();
+
+  const sorted = useMemo(
+    () =>
+      [...skills].sort(
+        (a, b) => (b.weight ?? 0) - (a.weight ?? 0) || a.name.localeCompare(b.name),
+      ),
+    [skills],
+  );
+
+  const submit = () => {
+    if (!name) return;
+    add.mutate({ name, level });
+    setName("");
+  };
+
   return (
-    <section>
-      <h2>Skills</h2>
-      <ul>
-        {skills.map((s) => (
-          <li key={s.id}>
-            {s.name} <em>({s.level})</em>{" "}
-            <button onClick={() => del.mutate(s.id)}>×</button>
-          </li>
+    <div>
+      <div className="skills">
+        {sorted.map((s, i) => (
+          <SkillRow
+            key={s.id}
+            skill={s}
+            idx={i}
+            onOpen={() => setEditing(s)}
+            onChangeLevel={(lvl) => update.mutate({ id: s.id, level: lvl })}
+            onDelete={() => del.mutate(s.id)}
+          />
         ))}
-      </ul>
-      <input placeholder="Skill" value={name} onChange={(e) => setName(e.target.value)} />
-      <select value={level} onChange={(e) => setLevel(e.target.value as SkillLevel)}>
-        <option value="learning">learning</option>
-        <option value="working">working</option>
-        <option value="expert">expert</option>
-      </select>
-      <button
-        disabled={!name || add.isPending}
-        onClick={() => {
-          add.mutate({ name, level });
-          setName("");
-        }}
-      >
-        Add skill
-      </button>
-    </section>
+      </div>
+
+      <div className="addrow">
+        <input
+          className="field"
+          placeholder="New skill (e.g. dbt, Kalman filtering, SwiftUI)"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && submit()}
+        />
+        <select
+          className="select"
+          value={level}
+          onChange={(e) => setLevel(e.target.value as SkillLevel)}
+        >
+          {LEVELS.map((l) => (
+            <option key={l} value={l}>
+              {l}
+            </option>
+          ))}
+        </select>
+        <button
+          className="btn btn--ink"
+          disabled={!name || add.isPending}
+          onClick={submit}
+        >
+          + Log
+        </button>
+      </div>
+
+      {editing && (
+        <SkillModal
+          skill={editing}
+          onClose={() => setEditing(null)}
+          onSave={(patch) => {
+            update.mutate({ id: editing.id, ...patch });
+            setEditing(null);
+          }}
+          onDelete={() => {
+            del.mutate(editing.id);
+            setEditing(null);
+          }}
+        />
+      )}
+    </div>
   );
 }
 
-function Bullets({ bullets }: { bullets: { id: string; role: string; text: string }[] }) {
+function SkillRow({
+  skill,
+  idx,
+  onOpen,
+  onChangeLevel,
+  onDelete,
+}: {
+  skill: Skill;
+  idx: number;
+  onOpen: () => void;
+  onChangeLevel: (lvl: SkillLevel) => void;
+  onDelete: () => void;
+}) {
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const w = Math.max(0.05, Math.min(1, skill.weight ?? 0.5));
+
+  return (
+    <div className="skill">
+      <span className="skill__idx">{(idx + 1).toString().padStart(2, "0")}</span>
+      <span className="skill__name">
+        <button
+          className="skill__name-btn"
+          onClick={onOpen}
+          title="Edit details"
+        >
+          {skill.name}
+        </button>
+        <LevelChip
+          level={skill.level}
+          open={popoverOpen}
+          onToggle={() => setPopoverOpen((o) => !o)}
+          onSelect={(lvl) => {
+            setPopoverOpen(false);
+            if (lvl !== skill.level) onChangeLevel(lvl);
+          }}
+          onDismiss={() => setPopoverOpen(false)}
+        />
+      </span>
+      <span
+        className="skill__meter"
+        title={`weight ${Math.round(w * 100)}%`}
+        aria-label={`weight ${Math.round(w * 100)} percent`}
+      >
+        <span className="skill__meter-fill" style={{ transform: `scaleX(${w})` }} />
+      </span>
+      <button className="skill__delete" onClick={onDelete} aria-label="delete skill">
+        ×
+      </button>
+    </div>
+  );
+}
+
+function LevelChip({
+  level,
+  open,
+  onToggle,
+  onSelect,
+  onDismiss,
+}: {
+  level: SkillLevel;
+  open: boolean;
+  onToggle: () => void;
+  onSelect: (lvl: SkillLevel) => void;
+  onDismiss: () => void;
+}) {
+  const wrapRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) onDismiss();
+    };
+    const onEsc = (e: KeyboardEvent) => e.key === "Escape" && onDismiss();
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onEsc);
+    };
+  }, [open, onDismiss]);
+
+  return (
+    <span ref={wrapRef} style={{ position: "relative", display: "inline-block" }}>
+      <button
+        type="button"
+        className={`skill__lvl skill__lvl--${level} skill__lvl-btn`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggle();
+        }}
+      >
+        {level}
+      </button>
+      {open && (
+        <div className="popover" role="listbox" style={{ top: "calc(100% + 6px)", left: 0 }}>
+          {LEVELS.map((l) => (
+            <button
+              key={l}
+              type="button"
+              role="option"
+              aria-selected={l === level}
+              className="popover__item"
+              onClick={() => onSelect(l)}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}
+
+/* ---------------------------------------------------------------------- */
+
+function SkillModal({
+  skill,
+  onClose,
+  onSave,
+  onDelete,
+}: {
+  skill: Skill;
+  onClose: () => void;
+  onSave: (patch: Partial<Skill>) => void;
+  onDelete: () => void;
+}) {
+  const [name, setName] = useState(skill.name);
+  const [level, setLevel] = useState<SkillLevel>(skill.level);
+  const [weight, setWeight] = useState<number>(skill.weight ?? 0.5);
+  const [evidenceUrl, setEvidenceUrl] = useState(skill.evidenceUrl ?? "");
+
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onEsc);
+    return () => document.removeEventListener("keydown", onEsc);
+  }, [onClose]);
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <header className="modal__head">
+          <div>
+            <span className="modal__num">§01 · Skill entry</span>
+            <h3 className="modal__title">{skill.name}</h3>
+          </div>
+          <button className="modal__close" onClick={onClose} aria-label="close">×</button>
+        </header>
+
+        <div className="modal__body">
+          <div className="field-group">
+            <span className="field-group__label">Name</span>
+            <input
+              className="field"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              autoFocus
+            />
+          </div>
+
+          <div className="field-group">
+            <span className="field-group__label">Level</span>
+            <div className="chips">
+              {LEVELS.map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  className="chip"
+                  aria-pressed={level === l}
+                  onClick={() => setLevel(l)}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="field-group">
+            <span className="field-group__label">
+              Weight
+              <span className="field-group__value">{Math.round(weight * 100)}%</span>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={weight}
+              onChange={(e) => setWeight(Number(e.target.value))}
+              className="slider"
+            />
+          </div>
+
+          <div className="field-group">
+            <span className="field-group__label">Evidence URL</span>
+            <input
+              className="field"
+              value={evidenceUrl}
+              placeholder="github.com/... , portfolio link, cert URL"
+              onChange={(e) => setEvidenceUrl(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <footer className="modal__foot">
+          <button className="btn btn--ghost" onClick={onDelete}>Delete</button>
+          <div style={{ display: "flex", gap: 10 }}>
+            <button className="btn" onClick={onClose}>Cancel</button>
+            <button
+              className="btn btn--primary"
+              disabled={!name.trim()}
+              onClick={() =>
+                onSave({
+                  name: name.trim(),
+                  level,
+                  weight,
+                  evidenceUrl: evidenceUrl.trim() || undefined,
+                })
+              }
+            >
+              Save changes
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------- */
+
+function IntakePanel() {
+  const [text, setText] = useState("");
+  const [filename, setFilename] = useState<string | null>(null);
+  const [status, setStatus] = useState<
+    { kind: "idle" } | { kind: "busy" } | { kind: "ok"; skills: number; bullets: number } | { kind: "err"; msg: string }
+  >({ kind: "idle" });
+  const intake = useIntake();
+
+  const readFile = async (f: File) => {
+    setFilename(f.name);
+    if (!classify(f)) {
+      setStatus({
+        kind: "err",
+        msg: "Unsupported file. Use .txt / .md / .csv / .pdf / .docx.",
+      });
+      return;
+    }
+    setStatus({ kind: "busy" });
+    try {
+      const content = await extractText(f);
+      setText((prev) => (prev ? prev + "\n\n" + content : content));
+      setStatus({ kind: "idle" });
+    } catch (e) {
+      setStatus({ kind: "err", msg: (e as Error).message });
+    }
+  };
+
+  const run = async () => {
+    if (!text.trim()) return;
+    setStatus({ kind: "busy" });
+    try {
+      const res = await intake.mutateAsync({ text });
+      setStatus({ kind: "ok", skills: res.skills, bullets: res.bullets });
+      setText("");
+      setFilename(null);
+    } catch (e) {
+      const msg = (e as { response?: { data?: { error?: string } }; message?: string }).response?.data
+        ?.error ?? (e as Error).message ?? "Parse failed";
+      setStatus({ kind: "err", msg });
+    }
+  };
+
+  return (
+    <article className="intake">
+      <p className="intake__lede">
+        Paste a resume, a LinkedIn export, or scribble a few skills and bullets in plain
+        English. Opus reads the pile, extracts atoms, files them straight into the ledger.
+      </p>
+
+      <div className="intake__grid">
+        <textarea
+          className="intake__textarea"
+          value={text}
+          placeholder="Paste resume text, LinkedIn export, or freeform: 'Learned Rust last quarter, shipped a Cargo-based CLI that…'"
+          onChange={(e) => setText(e.target.value)}
+        />
+
+        <div className="intake__row">
+          <div className="intake__actions">
+            <label className="intake__file-btn">
+              ▲ Upload .pdf / .docx / .txt / .md / .csv
+              <input
+                type="file"
+                accept=".txt,.md,.markdown,.csv,.tsv,.log,.pdf,.docx,text/plain,text/markdown,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) readFile(f);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            {filename && <span className="intake__filename">▪ {filename}</span>}
+          </div>
+
+          <div className="intake__actions">
+            <IntakeStatus status={status} />
+            <button
+              className="btn btn--primary"
+              disabled={!text.trim() || status.kind === "busy"}
+              onClick={run}
+            >
+              {status.kind === "busy" ? "Filing…" : "Process with Opus"}
+            </button>
+          </div>
+        </div>
+
+        <p className="intake__hint">
+          Model: Claude Opus 4.8 · Existing skills/bullets are preserved · Duplicates dedup at the row level
+        </p>
+      </div>
+    </article>
+  );
+}
+
+function IntakeStatus({
+  status,
+}: {
+  status:
+    | { kind: "idle" }
+    | { kind: "busy" }
+    | { kind: "ok"; skills: number; bullets: number }
+    | { kind: "err"; msg: string };
+}) {
+  if (status.kind === "idle") return null;
+  if (status.kind === "busy") {
+    return <span className="intake__status intake__status--busy">Opus filing</span>;
+  }
+  if (status.kind === "ok") {
+    return (
+      <span className="intake__status intake__status--ok">
+        Filed · {status.skills} skill{status.skills === 1 ? "" : "s"} · {status.bullets} bullet
+        {status.bullets === 1 ? "" : "s"}
+      </span>
+    );
+  }
+  return <span className="intake__status intake__status--err">Error · {status.msg}</span>;
+}
+
+/* ---------------------------------------------------------------------- */
+
+function Bullets({ bullets }: { bullets: ExperienceBullet[] }) {
   const [role, setRole] = useState("");
   const [text, setText] = useState("");
   const add = useAddBullet();
   const del = useDeleteBullet();
+
+  const submit = () => {
+    if (!role || !text) return;
+    add.mutate({ role, text, tags: [] });
+    setText("");
+  };
+
   return (
-    <section>
-      <h2>Experience bullets</h2>
-      <ul>
+    <div>
+      <div className="bullets">
         {bullets.map((b) => (
-          <li key={b.id}>
-            <strong>{b.role}:</strong> {b.text}{" "}
-            <button onClick={() => del.mutate(b.id)}>×</button>
-          </li>
+          <article key={b.id} className="bullet">
+            <button
+              className="bullet__delete"
+              onClick={() => del.mutate(b.id)}
+              aria-label="delete bullet"
+            >
+              ×
+            </button>
+            <header className="bullet__role">{b.role}</header>
+            <p className="bullet__text">{b.text}</p>
+            {b.tags?.length ? (
+              <div className="bullet__tags">
+                {b.tags.map((t) => (
+                  <span key={t} className="bullet__tag">
+                    {t}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </article>
         ))}
-      </ul>
-      <input placeholder="Role" value={role} onChange={(e) => setRole(e.target.value)} />
-      <input placeholder="Accomplishment" value={text} onChange={(e) => setText(e.target.value)} />
-      <button
-        disabled={!role || !text || add.isPending}
-        onClick={() => {
-          add.mutate({ role, text, tags: [] });
-          setText("");
-        }}
-      >
-        Add bullet
-      </button>
-    </section>
+      </div>
+
+      <div className="addrow addrow--bullet">
+        <input
+          className="field"
+          placeholder="Role"
+          value={role}
+          onChange={(e) => setRole(e.target.value)}
+        />
+        <input
+          className="field"
+          placeholder="Accomplishment — verb, object, measurable result"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && submit()}
+        />
+        <button
+          className="btn btn--ink"
+          disabled={!role || !text || add.isPending}
+          onClick={submit}
+        >
+          + Entry
+        </button>
+      </div>
+    </div>
   );
 }
 
-function PreferencesForm({ prefs }: { prefs: { remote?: string; compFloor?: number } | null }) {
-  const [remote, setRemote] = useState(prefs?.remote ?? "any");
+/* ---------------------------------------------------------------------- */
+
+function PreferencesForm({ prefs }: { prefs: Preferences | null }) {
+  const [remote, setRemote] = useState<Preferences["remote"]>(prefs?.remote ?? "any");
   const [compFloor, setCompFloor] = useState(prefs?.compFloor?.toString() ?? "");
+  const [industries, setIndustries] = useState((prefs?.industries ?? []).join(", "));
+  const [dealbreakers, setDealbreakers] = useState((prefs?.dealbreakers ?? []).join(", "));
   const save = useSavePreferences();
+
   return (
-    <section>
-      <h2>Preferences</h2>
-      <select value={remote} onChange={(e) => setRemote(e.target.value)}>
-        <option value="any">any</option>
-        <option value="remote">remote</option>
-        <option value="hybrid">hybrid</option>
-        <option value="onsite">onsite</option>
-      </select>
-      <input
-        placeholder="Comp floor"
-        type="number"
-        value={compFloor}
-        onChange={(e) => setCompFloor(e.target.value)}
-      />
-      <button
-        disabled={save.isPending}
-        onClick={() =>
-          save.mutate({
-            remote: remote as "remote" | "hybrid" | "onsite" | "any",
-            compFloor: compFloor ? Number(compFloor) : undefined,
-          })
-        }
-      >
-        Save preferences
-      </button>
-    </section>
+    <div className="prefs">
+      <div className="pref">
+        <span className="pref__label">Remote posture</span>
+        <div className="chips">
+          {REMOTE_OPTS.map((r) => (
+            <button
+              key={r}
+              type="button"
+              className="chip"
+              aria-pressed={remote === r}
+              onClick={() => setRemote(r)}
+            >
+              {r}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="pref">
+        <span className="pref__label">Compensation floor (USD)</span>
+        <input
+          className="field"
+          type="number"
+          value={compFloor}
+          placeholder="e.g. 120000"
+          onChange={(e) => setCompFloor(e.target.value)}
+        />
+      </div>
+
+      <div className="pref">
+        <span className="pref__label">Industries of interest</span>
+        <input
+          className="field"
+          value={industries}
+          placeholder="comma separated"
+          onChange={(e) => setIndustries(e.target.value)}
+        />
+      </div>
+
+      <div className="pref">
+        <span className="pref__label">Dealbreakers</span>
+        <input
+          className="field"
+          value={dealbreakers}
+          placeholder="comma separated"
+          onChange={(e) => setDealbreakers(e.target.value)}
+        />
+      </div>
+
+      <div className="pref__actions">
+        <button
+          className="btn btn--primary"
+          disabled={save.isPending}
+          onClick={() =>
+            save.mutate({
+              remote,
+              compFloor: compFloor ? Number(compFloor) : undefined,
+              industries: splitCsv(industries),
+              dealbreakers: splitCsv(dealbreakers),
+            })
+          }
+        >
+          {save.isPending ? "Filing…" : "File preferences"}
+        </button>
+      </div>
+    </div>
   );
+}
+
+function splitCsv(s: string): string[] {
+  return s
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
 }

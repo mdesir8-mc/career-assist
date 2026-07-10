@@ -52,3 +52,31 @@ export const useDeleteBullet = () =>
 
 export const useSavePreferences = () =>
   useProfileMutation((body: Partial<Preferences>) => api.put("/api/profile/preferences", body));
+
+export interface ProfileDraft {
+  skills: Omit<Skill, "id">[];
+  bullets: Omit<ExperienceBullet, "id">[];
+}
+
+export interface IntakeResult {
+  skills: number;
+  bullets: number;
+}
+
+// Parse free-text (resume paste, LinkedIn export, etc.) with Opus, then persist
+// every skill + bullet in one batch. One invalidation at the end.
+export function useIntake() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ text }: { text: string }): Promise<IntakeResult> => {
+      const draft = (await api.post<ProfileDraft>("/api/profile/parse", { resumeText: text }))
+        .data;
+      await Promise.all([
+        ...draft.skills.map((s) => api.post("/api/profile/skills", s)),
+        ...draft.bullets.map((b) => api.post("/api/profile/bullets", b)),
+      ]);
+      return { skills: draft.skills.length, bullets: draft.bullets.length };
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  });
+}
