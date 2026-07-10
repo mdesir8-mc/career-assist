@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { ExperienceBullet, Skill } from "../../../shared/types";
+import type { ExperienceBullet, Skill } from "../../shared/types";
 import { extractJson } from "../lib/json";
 
 const anthropic = new Anthropic();

@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { Match } from "../../../shared/types";
+import type { Match } from "../../shared/types";
 import { extractJson } from "../lib/json";
 
 const anthropic = new Anthropic();

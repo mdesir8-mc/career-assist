@@ -1,4 +1,4 @@
-import type { Listing } from "../../../../shared/types";
+import type { Listing } from "../../../shared/types";
 import { fetchAshbyBoard } from "./ashby";
 
 // A board adapter turns a company's public ATS board into normalized listings.

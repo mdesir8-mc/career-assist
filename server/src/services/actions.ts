@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Prisma } from "@prisma/client";
-import type { Action, ActionType } from "../../../shared/types";
+import type { Action, ActionType } from "../../shared/types";
 import { prisma } from "../lib/prisma";
 import { extractJson } from "../lib/json";
 import { buildProfileSummary } from "./profile-summary";
