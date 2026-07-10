@@ -19,6 +19,23 @@ const REMOTE_OPTS: Preferences["remote"][] = ["any", "remote", "hybrid", "onsite
 
 export default function ProfilePage() {
   const { data: profile, isLoading } = useProfile();
+  const [profileSearch, setProfileSearch] = useState("");
+  const searchTokens = useMemo(() => tokenizeSearch(profileSearch), [profileSearch]);
+  const isSearching = searchTokens.length > 0;
+  const visibleSkills = useMemo(() => {
+    if (!profile) return [];
+    if (!isSearching) return profile.skills;
+    return profile.skills.filter((skill) =>
+      matchesSearch(searchTokens, [skill.name, skill.level, skill.evidenceUrl ?? ""]),
+    );
+  }, [isSearching, profile, searchTokens]);
+  const visibleBullets = useMemo(() => {
+    if (!profile) return [];
+    if (!isSearching) return profile.bullets;
+    return profile.bullets.filter((bullet) =>
+      matchesSearch(searchTokens, [bullet.role, bullet.text, ...(bullet.tags ?? [])]),
+    );
+  }, [isSearching, profile, searchTokens]);
 
   if (isLoading || !profile) {
     return (
@@ -83,27 +100,37 @@ export default function ProfilePage() {
           <IntakePanel />
         </section>
 
-        <section className="sec reveal d4">
+        <ProfileSearch
+          value={profileSearch}
+          onChange={setProfileSearch}
+          skillCount={visibleSkills.length}
+          totalSkills={profile.skills.length}
+          bulletCount={visibleBullets.length}
+          totalBullets={profile.bullets.length}
+          isSearching={isSearching}
+        />
+
+        <section className="sec reveal d5">
           <SectionHead
             num="§01"
             title="Skills"
             caption="Ledger of capabilities"
-            count={profile.skills.length}
+            count={visibleSkills.length}
           />
-          <Skills skills={profile.skills} />
+          <Skills skills={visibleSkills} isSearching={isSearching} />
         </section>
 
-        <section className="sec reveal d5">
+        <section className="sec reveal d6">
           <SectionHead
             num="§02"
             title={<>Experience <em>Bullets</em></>}
             caption="Reusable atoms"
-            count={profile.bullets.length}
+            count={visibleBullets.length}
           />
-          <Bullets bullets={profile.bullets} />
+          <Bullets bullets={visibleBullets} isSearching={isSearching} />
         </section>
 
-        <section className="sec col--full reveal d6">
+        <section className="sec col--full reveal d7">
           <SectionHead
             num="§03"
             title="Preferences"
@@ -113,7 +140,7 @@ export default function ProfilePage() {
         </section>
       </div>
 
-      <footer className="colophon reveal d7">
+      <footer className="colophon reveal d8">
         <span>
           Set in <b>Fraunces</b>, <b>Newsreader</b>, <b>Space Mono</b>.
         </span>
@@ -122,6 +149,154 @@ export default function ProfilePage() {
       </footer>
     </main>
   );
+}
+
+/* ---------------------------------------------------------------------- */
+
+function ProfileSearch({
+  value,
+  onChange,
+  skillCount,
+  totalSkills,
+  bulletCount,
+  totalBullets,
+  isSearching,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  skillCount: number;
+  totalSkills: number;
+  bulletCount: number;
+  totalBullets: number;
+  isSearching: boolean;
+}) {
+  const totalVisible = skillCount + bulletCount;
+  const totalRows = totalSkills + totalBullets;
+
+  return (
+    <section className="profile-search col--full reveal d4" aria-label="Search skills and experience">
+      <div className="profile-search__main">
+        <span className="profile-search__num">Index</span>
+        <label className="profile-search__label" htmlFor="profile-skill-experience-search">
+          Search skills and experience
+        </label>
+        <div className="profile-search__control">
+          <input
+            id="profile-skill-experience-search"
+            className="profile-search__input"
+            value={value}
+            placeholder="SQL, leadership, analytics, dashboards..."
+            onChange={(e) => onChange(e.target.value)}
+          />
+          {value ? (
+            <button
+              type="button"
+              className="profile-search__clear"
+              onClick={() => onChange("")}
+              aria-label="clear search"
+            >
+              ×
+            </button>
+          ) : null}
+        </div>
+      </div>
+      <div className="profile-search__meta" aria-live="polite">
+        <span>
+          {isSearching
+            ? `${totalVisible.toString().padStart(2, "0")} / ${totalRows
+                .toString()
+                .padStart(2, "0")} matches`
+            : `${totalRows.toString().padStart(2, "0")} filed`}
+        </span>
+        <span>
+          {skillCount.toString().padStart(2, "0")} skill{skillCount === 1 ? "" : "s"}
+        </span>
+        <span>
+          {bulletCount.toString().padStart(2, "0")} bullet{bulletCount === 1 ? "" : "s"}
+        </span>
+      </div>
+    </section>
+  );
+}
+
+function tokenizeSearch(value: string): string[] {
+  return normalizeSearch(value)
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function normalizeSearch(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9+#.]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function matchesSearch(needles: string[], fields: string[]): boolean {
+  const haystack = normalizeSearch(fields.join(" "));
+  if (!needles.length) return true;
+  if (!haystack) return false;
+
+  const query = needles.join(" ");
+  const compactHaystack = haystack.replace(/[\s.]+/g, "");
+  const compactQuery = query.replace(/[\s.]+/g, "");
+  if (haystack.includes(query) || compactHaystack.includes(compactQuery)) return true;
+
+  const haystackTokens = haystack.split(/\s+/).filter(Boolean);
+  return needles.every((needle) =>
+    haystackTokens.some((token) => tokensAreSimilar(needle, token)),
+  );
+}
+
+function tokensAreSimilar(needle: string, token: string): boolean {
+  if (token.includes(needle)) return true;
+  if (needle.length >= 4 && needle.includes(token)) return true;
+
+  const needleStem = looseStem(needle);
+  const tokenStem = looseStem(token);
+  if (needleStem.length >= 4 && tokenStem.length >= 4) {
+    if (tokenStem.includes(needleStem) || needleStem.includes(tokenStem)) return true;
+  }
+
+  if (needle.length <= 2 || token.length <= 2) return token.startsWith(needle);
+
+  const distance = levenshteinDistance(needle, token);
+  const maxLength = Math.max(needle.length, token.length);
+  const maxEdits = maxLength <= 4 ? 1 : maxLength <= 8 ? 2 : 3;
+  return distance <= maxEdits || 1 - distance / maxLength >= 0.72;
+}
+
+function looseStem(value: string): string {
+  const suffixes = ["izations", "ization", "ations", "ation", "ments", "ment", "ings", "ing", "ics", "ers", "er", "ed", "es", "s"];
+  const suffix = suffixes.find((ending) => value.length - ending.length >= 4 && value.endsWith(ending));
+  return suffix ? value.slice(0, -suffix.length) : value;
+}
+
+function levenshteinDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+
+  const previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  const current = Array.from({ length: b.length + 1 }, () => 0);
+
+  for (let i = 1; i <= a.length; i += 1) {
+    current[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      current[j] = Math.min(
+        current[j - 1] + 1,
+        previous[j] + 1,
+        previous[j - 1] + cost,
+      );
+    }
+    previous.splice(0, previous.length, ...current);
+  }
+
+  return previous[b.length];
 }
 
 /* ---------------------------------------------------------------------- */
@@ -198,7 +373,7 @@ function Identity(props: { name: string; headline?: string; summary?: string }) 
 
 /* ---------------------------------------------------------------------- */
 
-function Skills({ skills }: { skills: Skill[] }) {
+function Skills({ skills, isSearching }: { skills: Skill[]; isSearching: boolean }) {
   const [name, setName] = useState("");
   const [level, setLevel] = useState<SkillLevel>("working");
   const [editing, setEditing] = useState<Skill | null>(null);
@@ -223,16 +398,22 @@ function Skills({ skills }: { skills: Skill[] }) {
   return (
     <div>
       <div className="skills">
-        {sorted.map((s, i) => (
-          <SkillRow
-            key={s.id}
-            skill={s}
-            idx={i}
-            onOpen={() => setEditing(s)}
-            onChangeLevel={(lvl) => update.mutate({ id: s.id, level: lvl })}
-            onDelete={() => del.mutate(s.id)}
-          />
-        ))}
+        {sorted.length ? (
+          sorted.map((s, i) => (
+            <SkillRow
+              key={s.id}
+              skill={s}
+              idx={i}
+              onOpen={() => setEditing(s)}
+              onChangeLevel={(lvl) => update.mutate({ id: s.id, level: lvl })}
+              onDelete={() => del.mutate(s.id)}
+            />
+          ))
+        ) : (
+          <p className="empty-state">
+            {isSearching ? "No skills match this search." : "No skills filed yet."}
+          </p>
+        )}
       </div>
 
       <div className="addrow">
@@ -633,7 +814,7 @@ function IntakeStatus({
 
 /* ---------------------------------------------------------------------- */
 
-function Bullets({ bullets }: { bullets: ExperienceBullet[] }) {
+function Bullets({ bullets, isSearching }: { bullets: ExperienceBullet[]; isSearching: boolean }) {
   const [role, setRole] = useState("");
   const [text, setText] = useState("");
   const add = useAddBullet();
@@ -648,28 +829,34 @@ function Bullets({ bullets }: { bullets: ExperienceBullet[] }) {
   return (
     <div>
       <div className="bullets">
-        {bullets.map((b) => (
-          <article key={b.id} className="bullet">
-            <button
-              className="bullet__delete"
-              onClick={() => del.mutate(b.id)}
-              aria-label="delete bullet"
-            >
-              ×
-            </button>
-            <header className="bullet__role">{b.role}</header>
-            <p className="bullet__text">{b.text}</p>
-            {b.tags?.length ? (
-              <div className="bullet__tags">
-                {b.tags.map((t) => (
-                  <span key={t} className="bullet__tag">
-                    {t}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-          </article>
-        ))}
+        {bullets.length ? (
+          bullets.map((b) => (
+            <article key={b.id} className="bullet">
+              <button
+                className="bullet__delete"
+                onClick={() => del.mutate(b.id)}
+                aria-label="delete bullet"
+              >
+                ×
+              </button>
+              <header className="bullet__role">{b.role}</header>
+              <p className="bullet__text">{b.text}</p>
+              {b.tags?.length ? (
+                <div className="bullet__tags">
+                  {b.tags.map((t) => (
+                    <span key={t} className="bullet__tag">
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </article>
+          ))
+        ) : (
+          <p className="empty-state">
+            {isSearching ? "No experience bullets match this search." : "No bullets filed yet."}
+          </p>
+        )}
       </div>
 
       <div className="addrow addrow--bullet">
