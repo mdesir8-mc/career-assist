@@ -6,7 +6,7 @@ import { extractJson } from "../lib/json";
 import { buildProfileSummary } from "./profile-summary";
 
 const anthropic = new Anthropic();
-const MODEL = "claude-opus-4-8"; // artifact quality matters — Opus, on-demand only
+const MODEL = "claude-opus-4-5"; // artifact quality matters — Opus, on-demand only
 const MAX_TOKENS = 2048;
 const MAX_ATTEMPTS = 3;
 

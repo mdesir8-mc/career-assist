@@ -3,7 +3,7 @@ import type { ExperienceBullet, Skill } from "../../shared/types";
 import { extractJson } from "../lib/json";
 
 const anthropic = new Anthropic();
-const MODEL = "claude-opus-4-8"; // one-time bootstrap, quality > cost
+const MODEL = "claude-opus-4-5"; // one-time bootstrap, quality > cost
 
 export interface ProfileDraft {
   skills: Omit<Skill, "id">[];
