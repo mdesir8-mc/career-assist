@@ -54,3 +54,44 @@ export interface Action {
   payload: unknown;
   status: "suggested" | "done" | "dismissed";
 }
+
+export type ResumeKind = "general" | "tailored";
+
+export interface ResumeSkillLine {
+  id: string;
+  sourceSkillId?: string;
+  text: string;
+}
+
+export interface ResumeBulletLine {
+  id: string;
+  sourceBulletId?: string;
+  text: string;
+}
+
+export interface ResumeExperienceBlock {
+  id: string;
+  role: string;
+  bullets: ResumeBulletLine[];
+}
+
+export interface ResumeContent {
+  name: string;
+  headline: string;
+  summary: string;
+  skills: ResumeSkillLine[];
+  experience: ResumeExperienceBlock[];
+}
+
+export interface ResumeDocument {
+  id: string;
+  kind: ResumeKind;
+  listingId?: string | null;
+  title: string;
+  targetRole?: string | null;
+  selectedSkillIds: string[];
+  selectedBulletIds: string[];
+  content: ResumeContent;
+  createdAt: string;
+  updatedAt: string;
+}

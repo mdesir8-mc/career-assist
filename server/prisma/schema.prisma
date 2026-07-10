@@ -19,6 +19,7 @@ model Profile {
   skills      Skill[]
   bullets     ExperienceBullet[]
   preferences Preference?
+  resumes     ResumeDocument[]
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
 }
@@ -69,6 +70,7 @@ model Listing {
   // embedding Unsupported("vector(1024)")?  -- set via raw SQL (Voyage voyage-3.5)
   match     Match?
   actions   Action[]
+  resumes   ResumeDocument[]
 
   @@unique([source, extId])
   @@index([company])
@@ -95,5 +97,25 @@ model Action {
   status    String   @default("suggested") // suggested | done | dismissed
   createdAt DateTime @default(now())
 
+  @@index([listingId])
+}
+
+model ResumeDocument {
+  id                String    @id @default(cuid())
+  profileId         String
+  profile           Profile   @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  listingId         String?
+  listing           Listing?  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  kind              String // general | tailored
+  title             String
+  targetRole        String?
+  content           Json
+  selectedSkillIds  String[]
+  selectedBulletIds String[]
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([profileId, listingId, kind])
+  @@index([profileId])
   @@index([listingId])
 }

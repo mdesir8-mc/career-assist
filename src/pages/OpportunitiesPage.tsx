@@ -7,7 +7,12 @@ import {
   type ActionWithListing,
   type MatchWithListing,
 } from "../api/career";
-import type { Action, ActionType, Listing } from "../../shared/types";
+import {
+  resumeDownloadUrl,
+  useGenerateTailoredResume,
+  useResumes,
+} from "../api/resumes";
+import type { Action, ActionType, Listing, ResumeDocument } from "../../shared/types";
 
 type DeskTab = "matches" | "listings" | "actions";
 
@@ -24,12 +29,15 @@ const DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
   day: "2-digit",
 });
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+
 export default function OpportunitiesPage() {
   const [tab, setTab] = useState<DeskTab>("matches");
   const [query, setQuery] = useState("");
   const listings = useListings();
   const matches = useMatches();
   const actions = useActions();
+  const resumes = useResumes();
 
   const search = query.trim().toLowerCase();
   const filteredMatches = useMemo(
@@ -45,7 +53,7 @@ export default function OpportunitiesPage() {
     [actions.data, search],
   );
 
-  const isLoading = listings.isLoading || matches.isLoading || actions.isLoading;
+  const isLoading = listings.isLoading || matches.isLoading || actions.isLoading || resumes.isLoading;
   const availableTabs: Record<DeskTab, number> = {
     matches: filteredMatches.length,
     listings: filteredListings.length,
@@ -132,6 +140,7 @@ export default function OpportunitiesPage() {
             <MatchList
               matches={filteredMatches}
               actions={actions.data ?? []}
+              resumes={resumes.data ?? []}
               listings={filteredListings}
               isSearching={Boolean(search)}
             />
@@ -149,6 +158,7 @@ export default function OpportunitiesPage() {
             <ListingList
               listings={filteredListings}
               actions={actions.data ?? []}
+              resumes={resumes.data ?? []}
               isSearching={Boolean(search)}
             />
           </section>
@@ -195,11 +205,13 @@ function SectionHead({
 function MatchList({
   matches,
   actions,
+  resumes,
   listings,
   isSearching,
 }: {
   matches: MatchWithListing[];
   actions: ActionWithListing[];
+  resumes: ResumeDocument[];
   listings: Listing[];
   isSearching: boolean;
 }) {
@@ -207,7 +219,13 @@ function MatchList({
     return (
       <div className="match-list">
         {matches.map((match, index) => (
-          <MatchCard key={match.id} match={match} actions={actionsForListing(actions, match.listingId)} rank={index + 1} />
+          <MatchCard
+            key={match.id}
+            match={match}
+            actions={actionsForListing(actions, match.listingId)}
+            resumes={resumesForListing(resumes, match.listingId)}
+            rank={index + 1}
+          />
         ))}
       </div>
     );
@@ -221,6 +239,7 @@ function MatchList({
             key={listing.id}
             listing={listing}
             actions={actionsForListing(actions, listing.id)}
+            resumes={resumesForListing(resumes, listing.id)}
             rank={index + 1}
             tone="unscored"
           />
@@ -239,10 +258,12 @@ function MatchList({
 function MatchCard({
   match,
   actions,
+  resumes,
   rank,
 }: {
   match: MatchWithListing;
   actions: ActionWithListing[];
+  resumes: ResumeDocument[];
   rank: number;
 }) {
   return (
@@ -270,7 +291,7 @@ function MatchCard({
       <p className="match-card__rationale">{match.rationale}</p>
       <GapList gaps={match.gaps} />
 
-      <ActionShelf listingId={match.listingId} actions={actions} />
+      <ActionShelf listingId={match.listingId} actions={actions} resumes={resumes} />
     </article>
   );
 }
@@ -278,10 +299,12 @@ function MatchCard({
 function ListingList({
   listings,
   actions,
+  resumes,
   isSearching,
 }: {
   listings: Listing[];
   actions: ActionWithListing[];
+  resumes: ResumeDocument[];
   isSearching: boolean;
 }) {
   if (!listings.length) {
@@ -299,6 +322,7 @@ function ListingList({
           key={listing.id}
           listing={listing}
           actions={actionsForListing(actions, listing.id)}
+          resumes={resumesForListing(resumes, listing.id)}
           rank={index + 1}
         />
       ))}
@@ -309,11 +333,13 @@ function ListingList({
 function ListingCard({
   listing,
   actions,
+  resumes,
   rank,
   tone = "listed",
 }: {
   listing: Listing;
   actions: ActionWithListing[];
+  resumes: ResumeDocument[];
   rank: number;
   tone?: "listed" | "unscored";
 }) {
@@ -335,7 +361,7 @@ function ListingCard({
           </a>
         </div>
       </header>
-      <ActionShelf listingId={listing.id} actions={actions} />
+      <ActionShelf listingId={listing.id} actions={actions} resumes={resumes} />
     </article>
   );
 }
@@ -372,42 +398,77 @@ function GapList({ gaps }: { gaps: string[] }) {
 function ActionShelf({
   listingId,
   actions,
+  resumes,
 }: {
   listingId: string;
   actions: ActionWithListing[];
+  resumes: ResumeDocument[];
 }) {
   const [activeType, setActiveType] = useState<ActionType | null>(null);
   const generate = useGenerateAction();
-  const isGenerating = generate.isPending && Boolean(activeType);
+  const generateResume = useGenerateTailoredResume();
+  const tailoredResume = resumes.find((resume) => resume.kind === "tailored");
+  const nonResumeActions = actions.filter((action) => action.type !== "resume");
+  const isGenerating = Boolean(activeType) && (generate.isPending || generateResume.isPending);
 
   return (
     <div className="action-shelf">
       <div className="action-shelf__buttons">
-        {ACTION_TYPES.map((type) => (
-          <button
-            key={type}
-            type="button"
-            className="btn btn--ghost"
-            disabled={isGenerating}
-            onClick={() => {
-              setActiveType(type);
-              generate.mutate(
-                { listingId, type },
-                { onSettled: () => setActiveType(null) },
-              );
-            }}
-          >
-            {activeType === type && isGenerating ? "Drafting" : ACTION_LABELS[type]}
-          </button>
-        ))}
+        {ACTION_TYPES.map((type) => {
+          if (type === "resume" && tailoredResume && activeType !== "resume") {
+            return (
+              <a key={type} className="btn btn--ghost" href={resumeDownloadUrl(tailoredResume.id)}>
+                Resume
+              </a>
+            );
+          }
+
+          return (
+            <button
+              key={type}
+              type="button"
+              className="btn btn--ghost"
+              disabled={isGenerating}
+              onClick={() => {
+                setActiveType(type);
+                if (type === "resume") {
+                  generateResume.mutate(listingId, { onSettled: () => setActiveType(null) });
+                } else {
+                  generate.mutate(
+                    { listingId, type },
+                    { onSettled: () => setActiveType(null) },
+                  );
+                }
+              }}
+            >
+              {activeType === type && isGenerating ? "Drafting" : ACTION_LABELS[type]}
+            </button>
+          );
+        })}
       </div>
-      {generate.isError ? (
+      {generate.isError || generateResume.isError ? (
         <p className="action-shelf__error">Action generation failed.</p>
       ) : null}
-      {actions.length ? (
+      {tailoredResume || nonResumeActions.length ? (
         <div className="action-chips" aria-label="Existing actions">
-          {actions.map((action) => (
-            <span key={action.id}>{ACTION_LABELS[action.type]}</span>
+          {tailoredResume ? (
+            <a
+              className="action-chip"
+              href={resumeDownloadUrl(tailoredResume.id)}
+              title="Download Resume PDF"
+            >
+              Resume PDF
+            </a>
+          ) : null}
+          {nonResumeActions.map((action) => (
+            <a
+              key={action.id}
+              className="action-chip"
+              href={actionDownloadUrl(action.id)}
+              title={`Download ${ACTION_LABELS[action.type]} draft`}
+            >
+              {ACTION_LABELS[action.type]}
+            </a>
           ))}
         </div>
       ) : null}
@@ -442,9 +503,17 @@ function ActionList({
                 {action.listing.company} · {DATE_FORMAT.format(new Date(action.createdAt))}
               </p>
             </div>
-            <a href={action.listing.url} target="_blank" rel="noreferrer" className="match-card__link">
-              Open
-            </a>
+            <div className="match-card__tools">
+              <a
+                className="match-card__link action-download"
+                href={actionDownloadUrl(action.id)}
+              >
+                Download
+              </a>
+              <a href={action.listing.url} target="_blank" rel="noreferrer" className="match-card__link">
+                Open
+              </a>
+            </div>
           </header>
           <ActionPayload action={action} />
         </article>
@@ -506,6 +575,10 @@ function ActionPayload({ action }: { action: Action }) {
   );
 }
 
+function actionDownloadUrl(actionId: string) {
+  return `${API_BASE_URL}/api/actions/${encodeURIComponent(actionId)}/download`;
+}
+
 function paragraphize(body: string) {
   return body
     .split(/\n{2,}/)
@@ -557,6 +630,10 @@ function includesSearch(values: Array<string | undefined>, search: string) {
 
 function actionsForListing(actions: ActionWithListing[], listingId: string) {
   return actions.filter((action) => action.listingId === listingId);
+}
+
+function resumesForListing(resumes: ResumeDocument[], listingId: string) {
+  return resumes.filter((resume) => resume.listingId === listingId);
 }
 
 function stringArray(value: unknown) {

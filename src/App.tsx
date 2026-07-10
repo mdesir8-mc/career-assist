@@ -1,8 +1,9 @@
 import { useState } from "react";
 import OpportunitiesPage from "./pages/OpportunitiesPage";
 import ProfilePage from "./pages/ProfilePage";
+import ResumePage from "./pages/ResumePage";
 
-type View = "profile" | "opportunities";
+type View = "profile" | "resume" | "opportunities";
 
 export default function App() {
   const [view, setView] = useState<View>("profile");
@@ -21,13 +22,21 @@ export default function App() {
         <button
           type="button"
           className="workspace-nav__item"
+          aria-pressed={view === "resume"}
+          onClick={() => setView("resume")}
+        >
+          Resume
+        </button>
+        <button
+          type="button"
+          className="workspace-nav__item"
           aria-pressed={view === "opportunities"}
           onClick={() => setView("opportunities")}
         >
           Opportunities
         </button>
       </nav>
-      {view === "profile" ? <ProfilePage /> : <OpportunitiesPage />}
+      {view === "profile" ? <ProfilePage /> : view === "resume" ? <ResumePage /> : <OpportunitiesPage />}
     </>
   );
 }
