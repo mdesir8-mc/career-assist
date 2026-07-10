@@ -3,9 +3,11 @@ import type { Prisma } from "@prisma/client";
 import type {
   ResumeBulletLine,
   ResumeContent,
+  ResumeEducationLine,
   ResumeDocument,
   ResumeExperienceBlock,
   ResumeKind,
+  ResumeLinkLine,
   ResumeSkillLine,
 } from "../../shared/types";
 import { extractJson } from "../lib/json";
@@ -18,7 +20,7 @@ const MAX_TOKENS = 4096;
 const MAX_ATTEMPTS = 3;
 
 type ProfileForResume = Prisma.ProfileGetPayload<{
-  include: { skills: true; bullets: true; preferences: true };
+  include: { skills: true; bullets: true; education: true; links: true; preferences: true };
 }>;
 
 type ListingForResume = Prisma.ListingGetPayload<{
@@ -113,9 +115,14 @@ export function coerceResumeContent(value: unknown): ResumeContent {
   return {
     name: stringValue(record.name),
     headline: stringValue(record.headline),
+    location: optionalString(record.location),
+    links: arrayValue(record.links).map(coerceLinkLine).filter((line) => line.label && line.url),
     summary: stringValue(record.summary),
     skills: arrayValue(record.skills).map(coerceSkillLine).filter((line) => line.text),
     experience: arrayValue(record.experience).map(coerceExperienceBlock).filter((block) => block.role),
+    education: arrayValue(record.education)
+      .map(coerceEducationLine)
+      .filter((line) => line.title && line.org),
   };
 }
 
@@ -126,7 +133,7 @@ export function resumeFilename(resume: Pick<ResumeDocument, "title" | "kind" | "
 
 async function getProfileForResume(): Promise<ProfileForResume> {
   const profile = await prisma.profile.findFirst({
-    include: { skills: true, bullets: true, preferences: true },
+    include: { skills: true, bullets: true, education: true, links: true, preferences: true },
   });
   if (!profile) throw new Error("generateResume: no profile - seed one first");
   return profile;
@@ -153,12 +160,23 @@ async function generateResumeDraft(
       content: {
         name: "profile name or empty string if unavailable",
         headline: "string",
+        location: "candidate location or empty string",
+        links: [{ sourceLinkId: "link id", label: "LinkedIn", url: "https://..." }],
         summary: "2-3 sentence resume summary",
         skills: [{ sourceSkillId: "skill id", text: "skill label" }],
         experience: [
           {
             role: "role or project heading from source bullet role",
             bullets: [{ sourceBulletId: "bullet id", text: "resume bullet rewritten from source" }],
+          },
+        ],
+        education: [
+          {
+            sourceEducationId: "education id",
+            title: "degree or program",
+            org: "school",
+            dateRange: "YYYY - Present",
+            description: "optional resume-relevant note",
           },
         ],
       },
@@ -175,6 +193,36 @@ async function generateResumeDraft(
         level: skill.level,
         weight: skill.weight,
       })),
+      null,
+      2,
+    ),
+    "",
+    "Source education:",
+    JSON.stringify(
+      profile.education.map((entry) => ({
+        id: entry.id,
+        title: entry.title,
+        org: entry.org,
+        startDate: entry.startDate,
+        endDate: entry.endDate,
+        current: entry.current,
+        description: entry.description,
+      })),
+      null,
+      2,
+    ),
+    "",
+    "Source links and location:",
+    JSON.stringify(
+      {
+        location: buildLocation(profile),
+        links: profile.links.map((link) => ({
+          id: link.id,
+          type: link.type,
+          name: link.name,
+          url: link.url,
+        })),
+      },
       null,
       2,
     ),
@@ -295,7 +343,10 @@ function normalizeDraft(
 
   if (!finalContent.name || isGenericResumeName(finalContent.name)) finalContent.name = profile.name;
   if (!finalContent.headline) finalContent.headline = profile.headline ?? listing?.title ?? "";
+  if (!finalContent.location) finalContent.location = buildLocation(profile);
+  if (!finalContent.links.length) finalContent.links = defaultLinks(profile);
   if (!finalContent.summary) finalContent.summary = profile.summary ?? "";
+  if (!finalContent.education.length) finalContent.education = defaultEducation(profile);
 
   return {
     title:
@@ -406,6 +457,32 @@ function coerceSkillLine(value: unknown): ResumeSkillLine {
   };
 }
 
+function coerceLinkLine(value: unknown): ResumeLinkLine {
+  const record = isRecord(value) ? value : {};
+  const label = stringValue(record.label) || stringValue(record.name);
+  return {
+    id: stringValue(record.id) || `link-${stringValue(record.sourceLinkId) || slugFilePart(label) || "line"}`,
+    sourceLinkId: optionalString(record.sourceLinkId),
+    label,
+    url: stringValue(record.url),
+  };
+}
+
+function coerceEducationLine(value: unknown): ResumeEducationLine {
+  const record = isRecord(value) ? value : {};
+  const title = stringValue(record.title);
+  const org = stringValue(record.org);
+  const fallbackId = slugFilePart([title, org].filter(Boolean).join("-")) || "line";
+  return {
+    id: stringValue(record.id) || `edu-${stringValue(record.sourceEducationId) || fallbackId}`,
+    sourceEducationId: optionalString(record.sourceEducationId),
+    title,
+    org,
+    dateRange: optionalString(record.dateRange),
+    description: optionalString(record.description),
+  };
+}
+
 function coerceExperienceBlock(value: unknown): ResumeExperienceBlock {
   const record = isRecord(value) ? value : {};
   const role = stringValue(record.role);
@@ -456,6 +533,46 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isGenericResumeName(value: string) {
   return ["candidate", "your name", "name"].includes(value.trim().toLowerCase());
+}
+
+function buildLocation(profile: Pick<ProfileForResume, "locationCity" | "locationCountry">) {
+  return [profile.locationCity, profile.locationCountry].filter(Boolean).join(", ");
+}
+
+function defaultLinks(profile: Pick<ProfileForResume, "links">): ResumeLinkLine[] {
+  return profile.links
+    .slice()
+    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
+    .map((link) => ({
+      id: `link-${link.id}`,
+      sourceLinkId: link.id,
+      label: link.name,
+      url: link.url,
+    }));
+}
+
+function defaultEducation(profile: Pick<ProfileForResume, "education">): ResumeEducationLine[] {
+  return profile.education
+    .slice()
+    .sort((a, b) => a.order - b.order || Number(b.current) - Number(a.current))
+    .map((entry) => ({
+      id: `edu-${entry.id}`,
+      sourceEducationId: entry.id,
+      title: entry.title,
+      org: entry.org,
+      dateRange: educationDateRange(entry),
+      description: entry.description ?? undefined,
+    }));
+}
+
+function educationDateRange(entry: {
+  startDate: string | null;
+  endDate: string | null;
+  current: boolean;
+}) {
+  if (entry.startDate && entry.current) return `${entry.startDate} - Present`;
+  if (entry.startDate && entry.endDate) return `${entry.startDate} - ${entry.endDate}`;
+  return entry.startDate ?? entry.endDate ?? undefined;
 }
 
 function slugFilePart(value: string) {

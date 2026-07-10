@@ -24,9 +24,12 @@ type DraftState = Pick<
 const EMPTY_CONTENT: ResumeContent = {
   name: "",
   headline: "",
+  location: "",
+  links: [],
   summary: "",
   skills: [],
   experience: [],
+  education: [],
 };
 
 export default function ResumePage() {
@@ -235,6 +238,42 @@ function ResumeEditor({
           value={draft.content.headline}
           onChange={(e) => editContent(edit, (content) => ({ ...content, headline: e.target.value }))}
         />
+        <input
+          className="resume-paper__contact"
+          value={draft.content.location ?? ""}
+          placeholder="Location"
+          onChange={(e) => editContent(edit, (content) => ({ ...content, location: e.target.value }))}
+        />
+        <div className="resume-link-lines">
+          {draft.content.links.map((link, index) => (
+            <div className="resume-link-line" key={link.id}>
+              <input
+                value={link.label}
+                placeholder="Label"
+                onChange={(e) =>
+                  editContent(edit, (content) => ({
+                    ...content,
+                    links: content.links.map((item, itemIndex) =>
+                      itemIndex === index ? { ...item, label: e.target.value } : item,
+                    ),
+                  }))
+                }
+              />
+              <input
+                value={link.url}
+                placeholder="URL"
+                onChange={(e) =>
+                  editContent(edit, (content) => ({
+                    ...content,
+                    links: content.links.map((item, itemIndex) =>
+                      itemIndex === index ? { ...item, url: e.target.value } : item,
+                    ),
+                  }))
+                }
+              />
+            </div>
+          ))}
+        </div>
       </div>
 
       <ResumeSection title="Summary">
@@ -301,6 +340,63 @@ function ResumeEditor({
                   }
                 />
               ))}
+            </div>
+          ))}
+        </div>
+      </ResumeSection>
+
+      <ResumeSection title="Education">
+        <div className="resume-education-list">
+          {draft.content.education.map((entry, index) => (
+            <div className="resume-education" key={entry.id}>
+              <input
+                value={entry.title}
+                placeholder="Degree or program"
+                onChange={(e) =>
+                  editContent(edit, (content) => ({
+                    ...content,
+                    education: content.education.map((item, itemIndex) =>
+                      itemIndex === index ? { ...item, title: e.target.value } : item,
+                    ),
+                  }))
+                }
+              />
+              <input
+                value={entry.org}
+                placeholder="School"
+                onChange={(e) =>
+                  editContent(edit, (content) => ({
+                    ...content,
+                    education: content.education.map((item, itemIndex) =>
+                      itemIndex === index ? { ...item, org: e.target.value } : item,
+                    ),
+                  }))
+                }
+              />
+              <input
+                value={entry.dateRange ?? ""}
+                placeholder="Dates"
+                onChange={(e) =>
+                  editContent(edit, (content) => ({
+                    ...content,
+                    education: content.education.map((item, itemIndex) =>
+                      itemIndex === index ? { ...item, dateRange: e.target.value } : item,
+                    ),
+                  }))
+                }
+              />
+              <textarea
+                value={entry.description ?? ""}
+                placeholder="Notes"
+                onChange={(e) =>
+                  editContent(edit, (content) => ({
+                    ...content,
+                    education: content.education.map((item, itemIndex) =>
+                      itemIndex === index ? { ...item, description: e.target.value } : item,
+                    ),
+                  }))
+                }
+              />
             </div>
           ))}
         </div>
@@ -442,10 +538,12 @@ function cloneContent(content: ResumeContent): ResumeContent {
   return {
     ...EMPTY_CONTENT,
     ...content,
+    links: (content.links ?? []).map((link) => ({ ...link })),
     skills: content.skills.map((skill) => ({ ...skill })),
     experience: content.experience.map((block) => ({
       ...block,
       bullets: block.bullets.map((bullet) => ({ ...bullet })),
     })),
+    education: (content.education ?? []).map((entry) => ({ ...entry })),
   };
 }

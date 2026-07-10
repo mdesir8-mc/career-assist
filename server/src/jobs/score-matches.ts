@@ -13,7 +13,7 @@ const SCORE_LIMIT = Number(process.env.SCORE_LIMIT ?? 50);
 // LLM budget on the most relevant postings first (un-embedded rows sort last).
 export async function scoreMatches() {
   const profile = await prisma.profile.findFirst({
-    include: { skills: true, bullets: true, preferences: true },
+    include: { skills: true, bullets: true, education: true, links: true, preferences: true },
   });
   if (!profile) throw new Error("no profile — seed one first");
 

@@ -56,7 +56,7 @@ export async function generateAction(listingId: string, type: ActionType): Promi
   if (!listing) throw new Error(`generateAction: listing ${listingId} not found`);
 
   const profile = await prisma.profile.findFirst({
-    include: { skills: true, bullets: true, preferences: true },
+    include: { skills: true, bullets: true, education: true, links: true, preferences: true },
   });
   if (!profile) throw new Error("generateAction: no profile — seed one first");
 

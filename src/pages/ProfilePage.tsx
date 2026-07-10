@@ -2,18 +2,23 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
+  useAddEducation,
   useAddBullet,
+  useAddLink,
   useAddSkill,
   useDeleteBullet,
+  useDeleteEducation,
+  useDeleteLink,
   useDeleteSkill,
   useIntake,
   useProfile,
   useSaveIdentity,
   useSavePreferences,
   useUpdateBullet,
+  useUpdateEducation,
   useUpdateSkill,
 } from "../api/profile";
-import type { ExperienceBullet, Preferences, Skill, SkillLevel } from "../../shared/types";
+import type { Education, ExperienceBullet, Preferences, ProfileLink, Skill, SkillLevel } from "../../shared/types";
 import { classify, extractText } from "../lib/extract-text";
 
 const LEVELS: SkillLevel[] = ["learning", "working", "expert"];
@@ -90,6 +95,8 @@ export default function ProfilePage() {
             name={profile.name}
             headline={profile.headline}
             summary={profile.summary}
+            locationCity={profile.locationCity}
+            locationCountry={profile.locationCountry}
           />
         </section>
 
@@ -100,6 +107,26 @@ export default function ProfilePage() {
             caption="Paste or upload — Opus files it"
           />
           <IntakePanel />
+        </section>
+
+        <section className="sec reveal d4">
+          <SectionHead
+            num="§01"
+            title="Education"
+            caption="Degrees & programs"
+            count={profile.education.length}
+          />
+          <EducationList education={profile.education} />
+        </section>
+
+        <section className="sec reveal d4">
+          <SectionHead
+            num="§02"
+            title="Links"
+            caption="Resume contact surface"
+            count={profile.links.length}
+          />
+          <LinkList links={profile.links} />
         </section>
 
         <ProfileSearch
@@ -114,7 +141,7 @@ export default function ProfilePage() {
 
         <section className="sec reveal d5">
           <SectionHead
-            num="§01"
+            num="§03"
             title="Skills"
             caption="Ledger of capabilities"
             count={visibleSkills.length}
@@ -124,7 +151,7 @@ export default function ProfilePage() {
 
         <section className="sec reveal d6">
           <SectionHead
-            num="§02"
+            num="§04"
             title={<>Experience <em>Bullets</em></>}
             caption="Reusable atoms"
             count={visibleBullets.length}
@@ -134,7 +161,7 @@ export default function ProfilePage() {
 
         <section className="sec col--full reveal d7">
           <SectionHead
-            num="§03"
+            num="§05"
             title="Preferences"
             caption="Hard & soft constraints"
           />
@@ -328,16 +355,26 @@ function SectionHead({
 
 /* ---------------------------------------------------------------------- */
 
-function Identity(props: { name: string; headline?: string; summary?: string }) {
+function Identity(props: {
+  name: string;
+  headline?: string;
+  summary?: string;
+  locationCity?: string | null;
+  locationCountry?: string | null;
+}) {
   const [name, setName] = useState(props.name);
   const [headline, setHeadline] = useState(props.headline ?? "");
   const [summary, setSummary] = useState(props.summary ?? "");
+  const [locationCity, setLocationCity] = useState(props.locationCity ?? "");
+  const [locationCountry, setLocationCountry] = useState(props.locationCountry ?? "");
   const save = useSaveIdentity();
 
   const dirty =
     name !== props.name ||
     headline !== (props.headline ?? "") ||
-    summary !== (props.summary ?? "");
+    summary !== (props.summary ?? "") ||
+    locationCity !== (props.locationCity ?? "") ||
+    locationCountry !== (props.locationCountry ?? "");
 
   return (
     <article className="identity">
@@ -354,6 +391,18 @@ function Identity(props: { name: string; headline?: string; summary?: string }) 
         onChange={(e) => setHeadline(e.target.value)}
         placeholder="Headline — e.g. Data science student · SQL/Python · Tableau"
       />
+      <div className="identity__location">
+        <input
+          value={locationCity}
+          onChange={(e) => setLocationCity(e.target.value)}
+          placeholder="City — e.g. Washington, D.C."
+        />
+        <input
+          value={locationCountry}
+          onChange={(e) => setLocationCountry(e.target.value)}
+          placeholder="Country — e.g. United States"
+        />
+      </div>
       <textarea
         className="identity__summary"
         value={summary}
@@ -364,13 +413,178 @@ function Identity(props: { name: string; headline?: string; summary?: string }) 
         <button
           className="btn btn--primary"
           disabled={!dirty || save.isPending}
-          onClick={() => save.mutate({ name, headline, summary })}
+          onClick={() =>
+            save.mutate({
+              name,
+              headline,
+              summary,
+              locationCity: locationCity.trim() || null,
+              locationCountry: locationCountry.trim() || null,
+            })
+          }
         >
           {save.isPending ? "Filing…" : "Commit changes"}
         </button>
       </div>
     </article>
   );
+}
+
+/* ---------------------------------------------------------------------- */
+
+function EducationList({ education }: { education: Education[] }) {
+  const [title, setTitle] = useState("");
+  const [org, setOrg] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [description, setDescription] = useState("");
+  const add = useAddEducation();
+  const update = useUpdateEducation();
+  const del = useDeleteEducation();
+
+  const sorted = useMemo(
+    () =>
+      [...education].sort(
+        (a, b) =>
+          a.order - b.order ||
+          Number(b.current) - Number(a.current) ||
+          (b.startDate ?? "").localeCompare(a.startDate ?? ""),
+      ),
+    [education],
+  );
+
+  const submit = () => {
+    if (!title.trim() || !org.trim()) return;
+    add.mutate({
+      title: title.trim(),
+      org: org.trim(),
+      startDate: startDate.trim() || null,
+      endDate: endDate.trim() || null,
+      current: !endDate.trim(),
+      description: description.trim() || null,
+      order: education.length,
+    });
+    setTitle("");
+    setOrg("");
+    setStartDate("");
+    setEndDate("");
+    setDescription("");
+  };
+
+  return (
+    <div>
+      <div className="mini-ledger">
+        {sorted.length ? (
+          sorted.map((entry) => (
+            <article className="mini-entry" key={entry.id}>
+              <button
+                className="mini-entry__delete"
+                onClick={() => del.mutate(entry.id)}
+                aria-label="delete education"
+              >
+                ×
+              </button>
+              <header className="mini-entry__title">{entry.title}</header>
+              <p className="mini-entry__meta">
+                {entry.org} · {dateRange(entry)}
+              </p>
+              {entry.description ? <p className="mini-entry__text">{entry.description}</p> : null}
+              <div className="mini-entry__actions">
+                <button
+                  className="btn btn--ghost"
+                  disabled={update.isPending}
+                  onClick={() => update.mutate({ id: entry.id, current: !entry.current })}
+                >
+                  {entry.current ? "Mark ended" : "Mark current"}
+                </button>
+              </div>
+            </article>
+          ))
+        ) : (
+          <p className="empty-state">No education filed yet.</p>
+        )}
+      </div>
+
+      <div className="addrow addrow--stacked">
+        <input className="field" placeholder="Degree or program" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input className="field" placeholder="School" value={org} onChange={(e) => setOrg(e.target.value)} />
+        <input className="field" placeholder="Start date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+        <input className="field" placeholder="End date or blank for current" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+        <input className="field" placeholder="Notes" value={description} onChange={(e) => setDescription(e.target.value)} />
+        <button className="btn btn--ink" disabled={!title || !org || add.isPending} onClick={submit}>
+          + Education
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function LinkList({ links }: { links: ProfileLink[] }) {
+  const [type, setType] = useState("website");
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
+  const add = useAddLink();
+  const del = useDeleteLink();
+
+  const sorted = useMemo(
+    () => [...links].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)),
+    [links],
+  );
+
+  const submit = () => {
+    if (!name.trim() || !url.trim()) return;
+    add.mutate({
+      type: type.trim() || "website",
+      name: name.trim(),
+      url: url.trim(),
+      order: links.length,
+    });
+    setType("website");
+    setName("");
+    setUrl("");
+  };
+
+  return (
+    <div>
+      <div className="mini-ledger">
+        {sorted.length ? (
+          sorted.map((link) => (
+            <article className="mini-entry" key={link.id}>
+              <button
+                className="mini-entry__delete"
+                onClick={() => del.mutate(link.id)}
+                aria-label="delete link"
+              >
+                ×
+              </button>
+              <header className="mini-entry__title">{link.name}</header>
+              <p className="mini-entry__meta">{link.type}</p>
+              <a className="mini-entry__text" href={link.url} target="_blank" rel="noreferrer">
+                {link.url}
+              </a>
+            </article>
+          ))
+        ) : (
+          <p className="empty-state">No links filed yet.</p>
+        )}
+      </div>
+
+      <div className="addrow addrow--stacked">
+        <input className="field" placeholder="Type" value={type} onChange={(e) => setType(e.target.value)} />
+        <input className="field" placeholder="Label" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="field" placeholder="URL" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <button className="btn btn--ink" disabled={!name || !url || add.isPending} onClick={submit}>
+          + Link
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function dateRange(entry: Pick<Education, "startDate" | "endDate" | "current">) {
+  if (entry.startDate && entry.current) return `${entry.startDate} - Present`;
+  if (entry.startDate && entry.endDate) return `${entry.startDate} - ${entry.endDate}`;
+  return entry.startDate || entry.endDate || "Dates not set";
 }
 
 /* ---------------------------------------------------------------------- */

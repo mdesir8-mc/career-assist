@@ -1,14 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
-import type { ExperienceBullet, Preferences, Skill } from "../../shared/types";
+import type { Education, ExperienceBullet, Preferences, ProfileLink, Skill } from "../../shared/types";
 
 export interface Profile {
   id: string;
   name: string;
   headline?: string;
   summary?: string;
+  locationCity?: string | null;
+  locationCountry?: string | null;
   skills: Skill[];
   bullets: ExperienceBullet[];
+  education: Education[];
+  links: ProfileLink[];
   preferences: Preferences | null;
 }
 
@@ -32,7 +36,7 @@ function useProfileMutation<TVars>(fn: (vars: TVars) => Promise<unknown>) {
 }
 
 export const useSaveIdentity = () =>
-  useProfileMutation((body: Pick<Profile, "name" | "headline" | "summary">) =>
+  useProfileMutation((body: Pick<Profile, "name" | "headline" | "summary" | "locationCity" | "locationCountry">) =>
     api.put("/api/profile", body),
   );
 
@@ -53,6 +57,24 @@ export const useUpdateBullet = () =>
   );
 export const useDeleteBullet = () =>
   useProfileMutation((id: string) => api.delete(`/api/profile/bullets/${id}`));
+
+export const useAddEducation = () =>
+  useProfileMutation((body: Partial<Education>) => api.post("/api/profile/education", body));
+export const useUpdateEducation = () =>
+  useProfileMutation(({ id, ...body }: Partial<Education> & { id: string }) =>
+    api.patch(`/api/profile/education/${id}`, body),
+  );
+export const useDeleteEducation = () =>
+  useProfileMutation((id: string) => api.delete(`/api/profile/education/${id}`));
+
+export const useAddLink = () =>
+  useProfileMutation((body: Partial<ProfileLink>) => api.post("/api/profile/links", body));
+export const useUpdateLink = () =>
+  useProfileMutation(({ id, ...body }: Partial<ProfileLink> & { id: string }) =>
+    api.patch(`/api/profile/links/${id}`, body),
+  );
+export const useDeleteLink = () =>
+  useProfileMutation((id: string) => api.delete(`/api/profile/links/${id}`));
 
 export const useSavePreferences = () =>
   useProfileMutation((body: Partial<Preferences>) => api.put("/api/profile/preferences", body));

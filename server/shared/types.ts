@@ -17,6 +17,26 @@ export interface ExperienceBullet {
   tags: string[];
 }
 
+export interface Education {
+  id: string;
+  title: string;
+  org: string;
+  startDate?: string | null;
+  endDate?: string | null;
+  current: boolean;
+  description?: string | null;
+  order: number;
+}
+
+export interface ProfileLink {
+  id: string;
+  type: string;
+  name: string;
+  url: string;
+  description?: string | null;
+  order: number;
+}
+
 export interface Preferences {
   remote: "remote" | "hybrid" | "onsite" | "any";
   compFloor?: number;
@@ -75,12 +95,31 @@ export interface ResumeExperienceBlock {
   bullets: ResumeBulletLine[];
 }
 
+export interface ResumeLinkLine {
+  id: string;
+  sourceLinkId?: string;
+  label: string;
+  url: string;
+}
+
+export interface ResumeEducationLine {
+  id: string;
+  sourceEducationId?: string;
+  title: string;
+  org: string;
+  dateRange?: string;
+  description?: string;
+}
+
 export interface ResumeContent {
   name: string;
   headline: string;
+  location?: string;
+  links: ResumeLinkLine[];
   summary: string;
   skills: ResumeSkillLine[];
   experience: ResumeExperienceBlock[];
+  education: ResumeEducationLine[];
 }
 
 export interface ResumeDocument {

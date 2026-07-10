@@ -12,16 +12,20 @@ datasource db {
 
 // Single-user for v1 (just me). Auth can be added later, mirroring window-shopping.
 model Profile {
-  id          String             @id @default(cuid())
-  name        String
-  headline    String?
-  summary     String?
-  skills      Skill[]
-  bullets     ExperienceBullet[]
-  preferences Preference?
-  resumes     ResumeDocument[]
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
+  id              String             @id @default(cuid())
+  name            String
+  headline        String?
+  summary         String?
+  locationCity    String?
+  locationCountry String?
+  skills          Skill[]
+  bullets         ExperienceBullet[]
+  education       Education[]
+  links           ProfileLink[]
+  preferences     Preference?
+  resumes         ResumeDocument[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
 }
 
 model Skill {
@@ -43,6 +47,39 @@ model ExperienceBullet {
   role      String
   text      String
   tags      String[]
+  @@index([profileId])
+}
+
+model Education {
+  id          String   @id @default(cuid())
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  title       String
+  org         String
+  startDate   String?
+  endDate     String?
+  current     Boolean  @default(false)
+  description String?
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([profileId])
+}
+
+model ProfileLink {
+  id          String   @id @default(cuid())
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  type        String   @default("website")
+  name        String
+  url         String
+  description String?
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([profileId, url])
   @@index([profileId])
 }
 

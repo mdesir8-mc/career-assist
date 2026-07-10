@@ -23,6 +23,7 @@ export function renderResumePdf(resume: ResumeDocument): Promise<Buffer> {
     doc.on("error", reject);
 
     drawHeader(doc, resume);
+
     drawSectionTitle(doc, "Summary");
     doc.font("Helvetica").fontSize(9.5).fillColor("#2b2b2b");
     doc.text(clean(resume.content.summary), PAGE_MARGIN, doc.y, {
@@ -46,6 +47,19 @@ export function renderResumePdf(resume: ResumeDocument): Promise<Buffer> {
       }
     }
 
+    if (resume.content.education.length) {
+      drawSectionTitle(doc, "Education");
+      for (const education of resume.content.education) {
+        drawEducationLine(
+          doc,
+          education.title,
+          education.org,
+          education.dateRange,
+          education.description,
+        );
+      }
+    }
+
     doc.end();
   });
 }
@@ -60,6 +74,21 @@ function drawHeader(doc: PDFKit.PDFDocument, resume: ResumeDocument) {
     doc.moveDown(0.18);
     doc.font("Helvetica").fontSize(9.5).fillColor("#444444");
     doc.text(clean(resume.content.headline), PAGE_MARGIN, doc.y, {
+      width: CONTENT_WIDTH,
+      align: "center",
+    });
+  }
+  const contactLine = [
+    resume.content.location,
+    ...resume.content.links.map((link) => `${link.label}: ${link.url}`),
+  ]
+    .map((part) => clean(part ?? ""))
+    .filter(Boolean)
+    .join("  |  ");
+  if (contactLine) {
+    doc.moveDown(0.18);
+    doc.font("Helvetica").fontSize(8.6).fillColor("#555555");
+    doc.text(contactLine, PAGE_MARGIN, doc.y, {
       width: CONTENT_WIDTH,
       align: "center",
     });
@@ -102,6 +131,30 @@ function drawExperienceBlock(doc: PDFKit.PDFDocument, role: string, bullets: str
     drawBullet(doc, clean(bullet));
   }
   doc.moveDown(0.25);
+}
+
+function drawEducationLine(
+  doc: PDFKit.PDFDocument,
+  title: string,
+  org: string,
+  dateRange?: string,
+  description?: string,
+) {
+  ensureSpace(doc, 42);
+  doc.font("Helvetica-Bold").fontSize(9.6).fillColor("#111111");
+  const heading = [clean(title), clean(org)].filter(Boolean).join(", ");
+  const y = doc.y;
+  doc.text(heading, PAGE_MARGIN, y, { width: CONTENT_WIDTH - 118 });
+  if (dateRange) {
+    doc.font("Helvetica").fontSize(8.8).fillColor("#444444");
+    doc.text(clean(dateRange), PAGE_MARGIN + CONTENT_WIDTH - 110, y, { width: 110, align: "right" });
+  }
+  if (description) {
+    doc.moveDown(0.15);
+    doc.font("Helvetica").fontSize(9).fillColor("#2b2b2b");
+    doc.text(clean(description), PAGE_MARGIN, doc.y, { width: CONTENT_WIDTH, lineGap: 1 });
+  }
+  doc.moveDown(0.3);
 }
 
 function drawBullet(doc: PDFKit.PDFDocument, text: string) {
