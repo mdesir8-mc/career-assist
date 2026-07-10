@@ -30,7 +30,9 @@ daily email digest, network/warm-path finder, mobile app. All are phase 2+.
 Forked from `window-shopping` conventions so the infra is familiar:
 
 - **Frontend** — React + Vite + TypeScript, React Query, Zustand.
-- **Backend** — Express + Prisma, Postgres (Neon) with **pgvector**.
+- **Backend** — Express + Prisma, Postgres with **pgvector**. v1 uses Railway's
+  managed Postgres (single-vendor personal build; pgvector 0.8.4 available). The
+  design originally called for Neon; Neon is still fine, but not necessary for v1.
 - **LLM** — `@anthropic-ai/sdk`. Sonnet for high-volume match scoring; Opus for
   on-demand artifact generation.
 - **Deploy** — Railway. Releases via semantic-release + Conventional Commits.
@@ -169,7 +171,8 @@ docker run -d --name ca-throwaway -e POSTGRES_PASSWORD=ca -e POSTGRES_DB=career_
 ```
 
 `server/.env` points `DATABASE_URL` at it. `npm --prefix server run prisma:migrate`
-then `npm --prefix server run dev`. Prod DB is Neon (set `DATABASE_URL` there).
+then `npm --prefix server run dev`. Prod DB is Railway Postgres (linked as a
+service, `DATABASE_URL` set via `${{Postgres.DATABASE_URL}}` on the api service).
 
 ## Relationship to window-shopping
 
