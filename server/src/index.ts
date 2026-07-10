@@ -7,6 +7,7 @@ import profileRoutes from "./routes/profile";
 import listingRoutes from "./routes/listings";
 import matchRoutes from "./routes/matches";
 import actionRoutes from "./routes/actions";
+import jobRoutes from "./routes/jobs";
 import { errorHandler } from "./utils/http";
 
 export function createApp() {
@@ -22,6 +23,7 @@ export function createApp() {
   app.use("/api/listings", listingRoutes);
   app.use("/api/matches", matchRoutes);
   app.use("/api/actions", actionRoutes);
+  app.use("/api/jobs", jobRoutes);
 
   app.use(errorHandler);
   return app;

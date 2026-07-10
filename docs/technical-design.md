@@ -34,8 +34,10 @@ Forked from `window-shopping` conventions so the infra is familiar:
 - **LLM** — `@anthropic-ai/sdk`. Sonnet for high-volume match scoring; Opus for
   on-demand artifact generation.
 - **Deploy** — Railway. Releases via semantic-release + Conventional Commits.
-- **Cron** — GitHub Action (or Railway cron) hits guarded job endpoints, same
-  pattern as window-shopping's daily refresh.
+- **Cron** — GitHub Action (`.github/workflows/daily-jobs.yml`) POSTs
+  `/api/jobs/pull` then `/api/jobs/score` daily, guarded by `CRON_SECRET` via
+  `x-cron-secret` header. Same in-process pattern as window-shopping's daily
+  refresh (no separate worker container).
 
 ```
 src/            React frontend (Profile, Matches feed, Actions)
