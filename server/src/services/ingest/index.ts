@@ -1,17 +1,18 @@
 import type { Listing } from "../../../shared/types";
-import { fetchAshbyBoard } from "./ashby";
+import { ashbyAdapter } from "./ashby";
 
-// A board adapter turns a company's public ATS board into normalized listings.
-// v1 ships Ashby; Lever and Greenhouse have the same shape (public JSON endpoint).
+// A source adapter turns one configured listing source into normalized listings.
+// Direct ATS adapters read their own board env; aggregators read query/key env.
 export type RawListing = Omit<Listing, "id" | "pulledAt"> & { extId: string; jdText: string };
 
-export interface BoardAdapter {
+export interface SourceAdapter {
   source: string;
-  fetchBoard(slug: string): Promise<RawListing[]>;
+  tier: 1 | 2 | 3;
+  fetchAll(): Promise<RawListing[]>;
 }
 
-export const adapters: BoardAdapter[] = [
-  { source: "ashby", fetchBoard: fetchAshbyBoard },
+export const adapters: SourceAdapter[] = [
+  ashbyAdapter,
   // { source: "lever", fetchBoard: fetchLeverBoard },
   // { source: "greenhouse", fetchBoard: fetchGreenhouseBoard },
 ];

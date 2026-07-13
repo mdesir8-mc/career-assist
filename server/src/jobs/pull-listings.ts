@@ -3,22 +3,19 @@ import { prisma } from "../lib/prisma";
 import { adapters } from "../services/ingest";
 import { embedBatch, toVectorLiteral } from "../services/embeddings";
 
-// Cron entrypoint: pull every configured board, upsert new listings, embed JDs.
+// Cron entrypoint: pull every configured listing source, upsert new listings, embed JDs.
 // Run daily. Idempotent via the (source, extId) unique constraint.
 export async function pullListings() {
-  const boards = (process.env.ASHBY_BOARDS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   let upserted = 0;
   for (const adapter of adapters) {
-    for (const slug of boards) {
-      const raw = await adapter.fetchBoard(slug);
-      for (const r of raw) {
-        await prisma.listing.upsert({
-          where: { source_extId: { source: r.source, extId: r.extId } },
-          create: { ...r },
-          update: {}, // don't clobber; postings rarely change materially
-        });
-        upserted++;
-      }
+    const raw = await adapter.fetchAll();
+    for (const r of raw) {
+      await prisma.listing.upsert({
+        where: { source_extId: { source: r.source, extId: r.extId } },
+        create: { ...r },
+        update: {}, // don't clobber; postings rarely change materially
+      });
+      upserted++;
     }
   }
 

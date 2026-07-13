@@ -1,4 +1,17 @@
-import type { RawListing } from "./index";
+import type { RawListing, SourceAdapter } from "./index";
+
+export const ashbyAdapter: SourceAdapter = {
+  source: "ashby",
+  tier: 1,
+  async fetchAll() {
+    const boards = (process.env.ASHBY_BOARDS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    const listings: RawListing[] = [];
+    for (const slug of boards) {
+      listings.push(...(await fetchAshbyBoard(slug)));
+    }
+    return listings;
+  },
+};
 
 // Ashby exposes a public posting API per board:
 //   https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true
