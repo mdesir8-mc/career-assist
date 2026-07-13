@@ -2,6 +2,9 @@ import type { Listing } from "../../../shared/types";
 import { ashbyAdapter } from "./ashby";
 import { greenhouseAdapter } from "./greenhouse";
 import { leverAdapter } from "./lever";
+import { personioAdapter } from "./personio";
+import { recruiteeAdapter } from "./recruitee";
+import { smartrecruitersAdapter } from "./smartrecruiters";
 import { workableAdapter } from "./workable";
 
 // A source adapter turns one configured listing source into normalized listings.
@@ -27,4 +30,7 @@ export const adapters: SourceAdapter[] = [
   leverAdapter,
   greenhouseAdapter,
   workableAdapter,
+  smartrecruitersAdapter,
+  recruiteeAdapter,
+  personioAdapter,
 ].sort((a, b) => a.tier - b.tier);
