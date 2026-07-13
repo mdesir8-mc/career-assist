@@ -1,5 +1,6 @@
 import { createHash } from "crypto";
 import type { RawListing, SourceAdapter } from "./index";
+import { canonicalizeUrl } from "./lib/canonicalize-url";
 
 const ASHBY_TIER = 1;
 
@@ -34,7 +35,7 @@ export async function fetchAshbyBoard(slug: string): Promise<RawListing[]> {
     location: j.location,
     jdText: j.descriptionPlain ?? "",
     fingerprint: fingerprintListing(slug, j.title, j.location),
-    canonicalUrl: canonicalizeAshbyUrl(j.jobUrl),
+    canonicalUrl: canonicalizeUrl(j.jobUrl) ?? j.jobUrl,
     tier: ASHBY_TIER,
   }));
 }
@@ -42,21 +43,6 @@ export async function fetchAshbyBoard(slug: string): Promise<RawListing[]> {
 function fingerprintListing(company: string, title: string, location?: string | null): string {
   const normalized = [company, title, location ?? ""].map((s) => s.trim().toLowerCase()).join("|");
   return createHash("sha1").update(normalized).digest("hex");
-}
-
-function canonicalizeAshbyUrl(url: string): string {
-  try {
-    const parsed = new URL(url);
-    parsed.search = "";
-    parsed.hash = "";
-    return stripTrailingSlash(parsed.toString());
-  } catch {
-    return stripTrailingSlash(url.split(/[?#]/, 1)[0] || url);
-  }
-}
-
-function stripTrailingSlash(url: string): string {
-  return url.replace(/\/+$/, "");
 }
 
 interface AshbyJob {
