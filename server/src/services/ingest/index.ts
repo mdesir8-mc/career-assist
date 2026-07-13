@@ -3,7 +3,15 @@ import { ashbyAdapter } from "./ashby";
 
 // A source adapter turns one configured listing source into normalized listings.
 // Direct ATS adapters read their own board env; aggregators read query/key env.
-export type RawListing = Omit<Listing, "id" | "pulledAt"> & { extId: string; jdText: string };
+export type ListingTier = 1 | 2 | 3;
+
+export type RawListing = Omit<Listing, "id" | "pulledAt"> & {
+  extId: string;
+  jdText: string;
+  fingerprint: string;
+  canonicalUrl: string | null;
+  tier: ListingTier;
+};
 
 export interface SourceAdapter {
   source: string;

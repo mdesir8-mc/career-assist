@@ -1,8 +1,11 @@
+import { createHash } from "crypto";
 import type { RawListing, SourceAdapter } from "./index";
+
+const ASHBY_TIER = 1;
 
 export const ashbyAdapter: SourceAdapter = {
   source: "ashby",
-  tier: 1,
+  tier: ASHBY_TIER,
   async fetchAll() {
     const boards = (process.env.ASHBY_BOARDS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
     const listings: RawListing[] = [];
@@ -30,7 +33,30 @@ export async function fetchAshbyBoard(slug: string): Promise<RawListing[]> {
     url: j.jobUrl,
     location: j.location,
     jdText: j.descriptionPlain ?? "",
+    fingerprint: fingerprintListing(slug, j.title, j.location),
+    canonicalUrl: canonicalizeAshbyUrl(j.jobUrl),
+    tier: ASHBY_TIER,
   }));
+}
+
+function fingerprintListing(company: string, title: string, location?: string | null): string {
+  const normalized = [company, title, location ?? ""].map((s) => s.trim().toLowerCase()).join("|");
+  return createHash("sha1").update(normalized).digest("hex");
+}
+
+function canonicalizeAshbyUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.search = "";
+    parsed.hash = "";
+    return stripTrailingSlash(parsed.toString());
+  } catch {
+    return stripTrailingSlash(url.split(/[?#]/, 1)[0] || url);
+  }
+}
+
+function stripTrailingSlash(url: string): string {
+  return url.replace(/\/+$/, "");
 }
 
 interface AshbyJob {

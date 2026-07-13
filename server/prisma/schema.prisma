@@ -7,7 +7,7 @@ generator client {
 datasource db {
   provider   = "postgresql"
   url        = env("DATABASE_URL")
-  extensions = [vector]
+  extensions = [vector, pgcrypto]
 }
 
 // Single-user for v1 (just me). Auth can be added later, mirroring window-shopping.
@@ -95,19 +95,23 @@ model Preference {
 }
 
 model Listing {
-  id        String   @id @default(cuid())
-  source    String // ashby | lever | greenhouse
-  extId     String // id from the source board
-  title     String
-  company   String
-  jdText    String
-  url       String
-  location  String?
-  pulledAt  DateTime @default(now())
+  id           String   @id @default(cuid())
+  source       String // ashby | lever | greenhouse
+  extId        String // id from the source board
+  title        String
+  company      String
+  jdText       String
+  url          String
+  location     String?
+  pulledAt     DateTime @default(now())
+  fingerprint  String?  @unique
+  canonicalUrl String?  @unique
+  tier         Int      @default(3)
+  firstSeenAt  DateTime @default(now())
   // embedding Unsupported("vector(1024)")?  -- set via raw SQL (Voyage voyage-3.5)
-  match     Match?
-  actions   Action[]
-  resumes   ResumeDocument[]
+  match        Match?
+  actions      Action[]
+  resumes      ResumeDocument[]
 
   @@unique([source, extId])
   @@index([company])

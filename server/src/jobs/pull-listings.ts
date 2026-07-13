@@ -13,7 +13,12 @@ export async function pullListings() {
       await prisma.listing.upsert({
         where: { source_extId: { source: r.source, extId: r.extId } },
         create: { ...r },
-        update: {}, // don't clobber; postings rarely change materially
+        update: {
+          canonicalUrl: r.canonicalUrl,
+          fingerprint: r.fingerprint,
+          pulledAt: new Date(),
+          tier: r.tier,
+        },
       });
       upserted++;
     }
