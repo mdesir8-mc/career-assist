@@ -1,5 +1,8 @@
 import type { Listing } from "../../../shared/types";
 import { ashbyAdapter } from "./ashby";
+import { greenhouseAdapter } from "./greenhouse";
+import { leverAdapter } from "./lever";
+import { workableAdapter } from "./workable";
 
 // A source adapter turns one configured listing source into normalized listings.
 // Direct ATS adapters read their own board env; aggregators read query/key env.
@@ -21,6 +24,7 @@ export interface SourceAdapter {
 
 export const adapters: SourceAdapter[] = [
   ashbyAdapter,
-  // { source: "lever", fetchBoard: fetchLeverBoard },
-  // { source: "greenhouse", fetchBoard: fetchGreenhouseBoard },
+  leverAdapter,
+  greenhouseAdapter,
+  workableAdapter,
 ];
