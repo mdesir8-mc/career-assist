@@ -27,4 +27,4 @@ export const adapters: SourceAdapter[] = [
   leverAdapter,
   greenhouseAdapter,
   workableAdapter,
-];
+].sort((a, b) => a.tier - b.tier);

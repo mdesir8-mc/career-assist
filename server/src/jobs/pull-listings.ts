@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { prisma } from "../lib/prisma";
-import { adapters } from "../services/ingest";
+import { adapters, type RawListing } from "../services/ingest";
 import { embedBatch, toVectorLiteral } from "../services/embeddings";
 
 // Cron entrypoint: pull every configured listing source, upsert new listings, embed JDs.
@@ -10,22 +10,66 @@ export async function pullListings() {
   for (const adapter of adapters) {
     const raw = await adapter.fetchAll();
     for (const r of raw) {
-      await prisma.listing.upsert({
-        where: { source_extId: { source: r.source, extId: r.extId } },
-        create: { ...r },
-        update: {
-          canonicalUrl: r.canonicalUrl,
-          fingerprint: r.fingerprint,
-          pulledAt: new Date(),
-          tier: r.tier,
-        },
-      });
-      upserted++;
+      if (await upsertOne(r)) upserted++;
     }
   }
 
   const embedded = await embedPending();
   return { upserted, embedded };
+}
+
+async function upsertOne(raw: RawListing): Promise<boolean> {
+  const existingSourceRow = await prisma.listing.findUnique({
+    where: { source_extId: { source: raw.source, extId: raw.extId } },
+  });
+  if (existingSourceRow) {
+    await prisma.listing.update({
+      where: { id: existingSourceRow.id },
+      data: { pulledAt: new Date() },
+    });
+    return true;
+  }
+
+  if (raw.canonicalUrl) {
+    const existingCanonicalRow = await prisma.listing.findUnique({
+      where: { canonicalUrl: raw.canonicalUrl },
+    });
+    if (existingCanonicalRow) {
+      return replaceIfBetterTier(existingCanonicalRow.id, existingCanonicalRow.tier, raw);
+    }
+  }
+
+  const existingFingerprintRow = await prisma.listing.findUnique({
+    where: { fingerprint: raw.fingerprint },
+  });
+  if (existingFingerprintRow) {
+    return replaceIfBetterTier(existingFingerprintRow.id, existingFingerprintRow.tier, raw);
+  }
+
+  await prisma.listing.create({ data: { ...raw } });
+  return true;
+}
+
+async function replaceIfBetterTier(id: string, existingTier: number, raw: RawListing): Promise<boolean> {
+  if (raw.tier >= existingTier) return false;
+
+  await prisma.listing.update({
+    where: { id },
+    data: {
+      source: raw.source,
+      extId: raw.extId,
+      title: raw.title,
+      company: raw.company,
+      jdText: raw.jdText,
+      url: raw.url,
+      location: raw.location,
+      fingerprint: raw.fingerprint,
+      canonicalUrl: raw.canonicalUrl,
+      tier: raw.tier,
+      pulledAt: new Date(),
+    },
+  });
+  return true;
 }
 
 // Backfill embeddings for any listing whose vector is unset. Decoupled from the
