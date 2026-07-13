@@ -16,6 +16,7 @@ import {
   useSavePreferences,
   useUpdateBullet,
   useUpdateEducation,
+  useUpdateLink,
   useUpdateSkill,
 } from "../api/profile";
 import type { Education, ExperienceBullet, Preferences, ProfileLink, Skill, SkillLevel } from "../../shared/types";
@@ -438,6 +439,7 @@ function EducationList({ education }: { education: Education[] }) {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [description, setDescription] = useState("");
+  const [editing, setEditing] = useState<Education | null>(null);
   const add = useAddEducation();
   const update = useUpdateEducation();
   const del = useDeleteEducation();
@@ -476,10 +478,26 @@ function EducationList({ education }: { education: Education[] }) {
       <div className="mini-ledger">
         {sorted.length ? (
           sorted.map((entry) => (
-            <article className="mini-entry" key={entry.id}>
+            <article
+              className="mini-entry"
+              key={entry.id}
+              role="button"
+              tabIndex={0}
+              onClick={() => setEditing(entry)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setEditing(entry);
+                }
+              }}
+              title="Edit education"
+            >
               <button
                 className="mini-entry__delete"
-                onClick={() => del.mutate(entry.id)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  del.mutate(entry.id);
+                }}
                 aria-label="delete education"
               >
                 ×
@@ -493,7 +511,10 @@ function EducationList({ education }: { education: Education[] }) {
                 <button
                   className="btn btn--ghost"
                   disabled={update.isPending}
-                  onClick={() => update.mutate({ id: entry.id, current: !entry.current })}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    update.mutate({ id: entry.id, current: !entry.current });
+                  }}
                 >
                   {entry.current ? "Mark ended" : "Mark current"}
                 </button>
@@ -515,6 +536,21 @@ function EducationList({ education }: { education: Education[] }) {
           + Education
         </button>
       </div>
+
+      {editing && (
+        <EducationModal
+          entry={editing}
+          onClose={() => setEditing(null)}
+          onSave={(patch) => {
+            update.mutate({ id: editing.id, ...patch });
+            setEditing(null);
+          }}
+          onDelete={() => {
+            del.mutate(editing.id);
+            setEditing(null);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -523,7 +559,9 @@ function LinkList({ links }: { links: ProfileLink[] }) {
   const [type, setType] = useState("website");
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
+  const [editing, setEditing] = useState<ProfileLink | null>(null);
   const add = useAddLink();
+  const update = useUpdateLink();
   const del = useDeleteLink();
 
   const sorted = useMemo(
@@ -549,17 +587,39 @@ function LinkList({ links }: { links: ProfileLink[] }) {
       <div className="mini-ledger">
         {sorted.length ? (
           sorted.map((link) => (
-            <article className="mini-entry" key={link.id}>
+            <article
+              className="mini-entry"
+              key={link.id}
+              role="button"
+              tabIndex={0}
+              onClick={() => setEditing(link)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setEditing(link);
+                }
+              }}
+              title="Edit link"
+            >
               <button
                 className="mini-entry__delete"
-                onClick={() => del.mutate(link.id)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  del.mutate(link.id);
+                }}
                 aria-label="delete link"
               >
                 ×
               </button>
               <header className="mini-entry__title">{link.name}</header>
               <p className="mini-entry__meta">{link.type}</p>
-              <a className="mini-entry__text" href={link.url} target="_blank" rel="noreferrer">
+              <a
+                className="mini-entry__text"
+                href={link.url}
+                target="_blank"
+                rel="noreferrer"
+                onClick={(e) => e.stopPropagation()}
+              >
                 {link.url}
               </a>
             </article>
@@ -577,6 +637,21 @@ function LinkList({ links }: { links: ProfileLink[] }) {
           + Link
         </button>
       </div>
+
+      {editing && (
+        <LinkModal
+          link={editing}
+          onClose={() => setEditing(null)}
+          onSave={(patch) => {
+            update.mutate({ id: editing.id, ...patch });
+            setEditing(null);
+          }}
+          onDelete={() => {
+            del.mutate(editing.id);
+            setEditing(null);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -1032,6 +1107,226 @@ function BulletModal({
                     role: role.trim(),
                     text: text.trim(),
                     tags: parsedTags,
+                  }),
+                )
+              }
+            >
+              Save changes
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/* ---------------------------------------------------------------------- */
+
+function EducationModal({
+  entry,
+  onClose,
+  onSave,
+  onDelete,
+}: {
+  entry: Education;
+  onClose: () => void;
+  onSave: (patch: Partial<Education>) => void;
+  onDelete: () => void;
+}) {
+  const [title, setTitle] = useState(entry.title);
+  const [org, setOrg] = useState(entry.org);
+  const [startDate, setStartDate] = useState(entry.startDate ?? "");
+  const [endDate, setEndDate] = useState(entry.endDate ?? "");
+  const [current, setCurrent] = useState(entry.current);
+  const [description, setDescription] = useState(entry.description ?? "");
+  const { closing, close } = useModalExit(onClose);
+
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => e.key === "Escape" && close();
+    document.addEventListener("keydown", onEsc);
+    return () => document.removeEventListener("keydown", onEsc);
+  }, [close]);
+
+  return createPortal(
+    <div className="modal-overlay" data-closing={closing} onClick={() => close()}>
+      <div
+        className="modal"
+        data-closing={closing}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+      >
+        <header className="modal__head">
+          <div>
+            <span className="modal__num">§03 · Education entry</span>
+            <h3 className="modal__title">{entry.title}</h3>
+          </div>
+          <button className="modal__close" onClick={() => close()} aria-label="close">×</button>
+        </header>
+
+        <div className="modal__body">
+          <div className="field-group">
+            <span className="field-group__label">Degree or program</span>
+            <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+          </div>
+
+          <div className="field-group">
+            <span className="field-group__label">School</span>
+            <input className="field" value={org} onChange={(e) => setOrg(e.target.value)} />
+          </div>
+
+          <div className="field-group">
+            <span className="field-group__label">Start date</span>
+            <input className="field" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          </div>
+
+          <div className="field-group">
+            <span className="field-group__label">End date</span>
+            <input
+              className="field"
+              value={endDate}
+              placeholder="blank for current"
+              disabled={current}
+              onChange={(e) => setEndDate(e.target.value)}
+            />
+          </div>
+
+          <div className="field-group">
+            <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <input
+                type="checkbox"
+                checked={current}
+                onChange={(e) => {
+                  setCurrent(e.target.checked);
+                  if (e.target.checked) setEndDate("");
+                }}
+              />
+              <span className="field-group__label" style={{ margin: 0 }}>Currently enrolled</span>
+            </label>
+          </div>
+
+          <div className="field-group">
+            <span className="field-group__label">Notes</span>
+            <textarea
+              className="field"
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <footer className="modal__foot">
+          <button className="btn btn--ghost" onClick={() => close(onDelete)}>Delete</button>
+          <div style={{ display: "flex", gap: 10 }}>
+            <button className="btn" onClick={() => close()}>Cancel</button>
+            <button
+              className="btn btn--primary"
+              disabled={!title.trim() || !org.trim()}
+              onClick={() =>
+                close(() =>
+                  onSave({
+                    title: title.trim(),
+                    org: org.trim(),
+                    startDate: startDate.trim() || null,
+                    endDate: current ? null : (endDate.trim() || null),
+                    current,
+                    description: description.trim() || null,
+                  }),
+                )
+              }
+            >
+              Save changes
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/* ---------------------------------------------------------------------- */
+
+function LinkModal({
+  link,
+  onClose,
+  onSave,
+  onDelete,
+}: {
+  link: ProfileLink;
+  onClose: () => void;
+  onSave: (patch: Partial<ProfileLink>) => void;
+  onDelete: () => void;
+}) {
+  const [type, setType] = useState(link.type);
+  const [name, setName] = useState(link.name);
+  const [url, setUrl] = useState(link.url);
+  const [description, setDescription] = useState(link.description ?? "");
+  const { closing, close } = useModalExit(onClose);
+
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => e.key === "Escape" && close();
+    document.addEventListener("keydown", onEsc);
+    return () => document.removeEventListener("keydown", onEsc);
+  }, [close]);
+
+  return createPortal(
+    <div className="modal-overlay" data-closing={closing} onClick={() => close()}>
+      <div
+        className="modal"
+        data-closing={closing}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+      >
+        <header className="modal__head">
+          <div>
+            <span className="modal__num">§04 · Profile link</span>
+            <h3 className="modal__title">{link.name}</h3>
+          </div>
+          <button className="modal__close" onClick={() => close()} aria-label="close">×</button>
+        </header>
+
+        <div className="modal__body">
+          <div className="field-group">
+            <span className="field-group__label">Type</span>
+            <input className="field" value={type} onChange={(e) => setType(e.target.value)} />
+          </div>
+          <div className="field-group">
+            <span className="field-group__label">Label</span>
+            <input className="field" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          </div>
+          <div className="field-group">
+            <span className="field-group__label">URL</span>
+            <input className="field" value={url} onChange={(e) => setUrl(e.target.value)} />
+          </div>
+          <div className="field-group">
+            <span className="field-group__label">Description</span>
+            <textarea
+              className="field"
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <footer className="modal__foot">
+          <button className="btn btn--ghost" onClick={() => close(onDelete)}>Delete</button>
+          <div style={{ display: "flex", gap: 10 }}>
+            <button className="btn" onClick={() => close()}>Cancel</button>
+            <button
+              className="btn btn--primary"
+              disabled={!name.trim() || !url.trim()}
+              onClick={() =>
+                close(() =>
+                  onSave({
+                    type: type.trim() || "website",
+                    name: name.trim(),
+                    url: url.trim(),
+                    description: description.trim() || null,
                   }),
                 )
               }

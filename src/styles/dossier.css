@@ -880,6 +880,19 @@ body::after {
   border: 1px solid var(--rule);
   border-left: 3px solid var(--vermilion);
   box-shadow: 0 6px 14px -12px rgba(26, 22, 19, 0.35);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.2s var(--ease-out), border-left-color 0.2s;
+}
+
+.mini-entry:hover {
+  transform: translate(-2px, -2px);
+  border-left-color: var(--ink);
+}
+
+.mini-entry:focus-visible {
+  outline: 2px solid var(--vermilion);
+  outline-offset: 2px;
 }
 
 .mini-entry__delete {
