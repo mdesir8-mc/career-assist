@@ -1,10 +1,13 @@
 import type { Listing } from "../../../shared/types";
+import { adzunaAdapter } from "./adzuna";
 import { ashbyAdapter } from "./ashby";
 import { greenhouseAdapter } from "./greenhouse";
 import { leverAdapter } from "./lever";
+import { museAdapter } from "./muse";
 import { personioAdapter } from "./personio";
 import { recruiteeAdapter } from "./recruitee";
 import { smartrecruitersAdapter } from "./smartrecruiters";
+import { usajobsAdapter } from "./usajobs";
 import { workableAdapter } from "./workable";
 
 // A source adapter turns one configured listing source into normalized listings.
@@ -33,4 +36,7 @@ export const adapters: SourceAdapter[] = [
   smartrecruitersAdapter,
   recruiteeAdapter,
   personioAdapter,
+  usajobsAdapter,
+  museAdapter,
+  adzunaAdapter,
 ].sort((a, b) => a.tier - b.tier);
