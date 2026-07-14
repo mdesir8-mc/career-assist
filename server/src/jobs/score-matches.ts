@@ -6,6 +6,10 @@ import { embed, toVectorLiteral } from "../services/embeddings";
 
 // Score at most this many listings per run — the Sonnet-spend ceiling.
 const SCORE_LIMIT = Number(process.env.SCORE_LIMIT ?? 50);
+// In-flight Sonnet calls. Higher fan-out shortens the run but risks Anthropic
+// rate limits (RPM). 8 keeps the daily 200-call batch comfortably inside limits
+// while dropping wall-time from ~10 min sequential to ~1-2 min.
+const SCORE_CONCURRENCY = Number(process.env.SCORE_CONCURRENCY ?? 8);
 
 // Cron entrypoint: score listings that don't yet have a Match. Runs after
 // pull-listings. Prefilter: embed the profile as a query vector and score the
@@ -29,17 +33,28 @@ export async function scoreMatches() {
   let scored = 0;
   let failed = 0;
   const usage: CacheUsage = { cacheCreationInputTokens: 0, cacheReadInputTokens: 0, freshInputTokens: 0 };
-  for (const listing of unscored) {
-    try {
-      const result = await scoreListing(summary, listing.jdText, usage);
-      await prisma.match.create({ data: { listingId: listing.id, ...result } });
-      scored++;
-    } catch (e) {
-      // One bad listing/response shouldn't sink the whole batch; log and move on.
-      failed++;
-      console.error(`score failed for ${listing.id} (${listing.title}):`, (e as Error).message);
+  // Bounded fan-out: N workers race through the queue. Prompt caching still
+  // hits — call #1 writes the cache, the rest read it (5-min TTL comfortably
+  // covers the shortened run).
+  const queue = [...unscored];
+  const worker = async () => {
+    while (queue.length) {
+      const listing = queue.shift();
+      if (!listing) return;
+      try {
+        const result = await scoreListing(summary, listing.jdText, usage);
+        await prisma.match.create({ data: { listingId: listing.id, ...result } });
+        scored++;
+      } catch (e) {
+        // One bad listing/response shouldn't sink the whole batch; log and move on.
+        failed++;
+        console.error(`score failed for ${listing.id} (${listing.title}):`, (e as Error).message);
+      }
     }
-  }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(SCORE_CONCURRENCY, unscored.length) }, worker),
+  );
   return { scored, failed, skipped: unscored.length - scored - failed, usage };
 }
 
