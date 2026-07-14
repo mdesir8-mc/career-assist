@@ -1,7 +1,8 @@
 # Career Assist — Technical Design
 
 First written: 2026-07-06
-Last updated: 2026-07-06 (build order step 2 done: profile CRUD + parse + UI)
+Last updated: 2026-07-14 (13 listing sources live, USAJobs added, model versions
+pinned, score pipeline notes brought in sync)
 
 ## Summary
 
@@ -33,13 +34,21 @@ Forked from `window-shopping` conventions so the infra is familiar:
 - **Backend** — Express + Prisma, Postgres with **pgvector**. v1 uses Railway's
   managed Postgres (single-vendor personal build; pgvector 0.8.4 available). The
   design originally called for Neon; Neon is still fine, but not necessary for v1.
-- **LLM** — `@anthropic-ai/sdk`. Sonnet for high-volume match scoring; Opus for
-  on-demand artifact generation.
+- **LLM** — `@anthropic-ai/sdk`. Sonnet (`claude-sonnet-5`) for high-volume
+  match scoring via the **Message Batches API** (50% discount) with prompt
+  caching on the system + profile blocks. Opus (`claude-opus-4-5`) for
+  on-demand artifact generation and one-time resume parse.
 - **Deploy** — Railway. Releases via semantic-release + Conventional Commits.
 - **Cron** — GitHub Action (`.github/workflows/daily-jobs.yml`) POSTs
   `/api/jobs/pull` then `/api/jobs/score` daily, guarded by `CRON_SECRET` via
   `x-cron-secret` header. Same in-process pattern as window-shopping's daily
   refresh (no separate worker container).
+- **Auth (v1)** — public app entrypoint is `auth-proxy` with nginx Basic Auth.
+  The proxy serves the private `web` service and forwards `/api/*` to the API;
+  `/api/jobs/*` bypasses Basic Auth but still requires `CRON_SECRET`. The API
+  also enforces Basic Auth on private data routes when `AUTH_USER` +
+  `AUTH_PASSWORD` are configured, so the direct API domain does not expose
+  profile/listing/action data unauthenticated.
 
 ```
 src/            React frontend (Profile, Matches feed, Actions)
@@ -59,21 +68,27 @@ See `server/prisma/schema.prisma`. Core tables:
 - `Skill` — name, level (learning/working/expert), weight (0..1), evidenceUrl.
 - `ExperienceBullet` — role, text, tags. **Atoms** reused when generating resumes.
 - `Preference` — remote mode, comp floor, industries, company sizes, dealbreakers.
-- `Listing` — normalized posting (source, extId, title, company, jdText, url).
-  Unique on `(source, extId)` for idempotent ingest.
+- `Listing` — normalized posting (source, extId, title, company, jdText, url,
+  location, tier, fingerprint, canonicalUrl, firstSeenAt, pulledAt). Unique on
+  `(source, extId)` for idempotent same-source ingest; `fingerprint` and
+  `canonicalUrl` unique for cross-source dedup (see Pipeline / Ingest).
 - `Match` — fit / stretch / odds (0..100), rationale, gaps[]. One per listing.
 - `Action` — type (resume/cover/quest/next_step), payload (JSON), status.
+- `BatchRun` — one row per kicked Anthropic Message Batch (batchId, purpose,
+  requestCount, status, endedAt). Lets the next cron harvest a still-pending
+  batch from the prior run before kicking a new one.
 
 Embeddings live in `vector(1024)` columns on `Skill` and `Listing` (Voyage
-`voyage-3.5`), managed via raw SQL (Prisma models the rest; the vector column is
-set/queried outside the typed client). pgvector enabled once with
-`CREATE EXTENSION vector;`.
+`voyage-3.5`), managed via raw SQL (Prisma models the rest; the vector column
+is set/queried outside the typed client). Extensions: `CREATE EXTENSION vector;`
+and `CREATE EXTENSION pgcrypto;` (fingerprint backfill uses `digest(...)`).
 
 ## Decided
 
-- **Profile bootstrap** — parse an existing resume PDF + LinkedIn export with Opus
-  into skills + experience bullets + roles, then hand-edit. Kills the cold-start
-  typing friction. See `services/profile-parse.ts` (TODO).
+- **Profile bootstrap** — parse an existing resume PDF + LinkedIn export with
+  Opus into skills + experience bullets + roles, then hand-edit. Kills the
+  cold-start typing friction. Implemented in `services/profile-parse.ts`;
+  exposed via `POST /api/profile/parse`.
 - **Match engine** — Sonnet scores fit/stretch/odds holistically from the profile
   summary + JD; pgvector prefilters candidates. `fit` = JD skills you already have;
   `stretch` = skills ~1 hop out (learnable adjacents); 3+ hops = wrong-fit.
@@ -97,14 +112,32 @@ set/queried outside the typed client). pgvector enabled once with
 
 0. **Bootstrap** (`services/profile-parse.ts`, once) — Opus parses resume +
    LinkedIn export → Profile/Skill/ExperienceBullet rows for review.
-1. **Ingest** (`jobs/pull-listings.ts`, daily) — each board adapter fetches a
-   company's public ATS JSON, normalizes to `RawListing`, upserts. Embed each JD.
-   v1 adapter: Ashby (`posting-api/job-board/{slug}`). Lever + Greenhouse share
-   the shape and slot in behind the same `BoardAdapter` interface.
-2. **Match** (`jobs/score-matches.ts`, after ingest) — for each unscored listing,
-   Sonnet scores fit/stretch/odds and lists gaps; write a `Match`. Once volume
-   grows, prefilter by embedding similarity (top-N nearest the profile) to bound
-   spend.
+1. **Ingest** (`jobs/pull-listings.ts`, daily) — each `SourceAdapter` fetches
+   its source and normalizes to `RawListing`; `upsertOne` writes with tri-tiered
+   dedup (source+extId → canonicalUrl → fingerprint → insert). Embed each new
+   JD via Voyage. Registry sorted tier-ascending so direct-ATS lands before
+   aggregators; lower tier wins on collision.
+   - **Tier 1 (direct ATS, keyless slug-per-company):** ashby, lever,
+     greenhouse, workable, smartrecruiters, recruitee, personio, teamtailor.
+     Each reads its own `<SOURCE>_BOARDS` env (Teamtailor also needs
+     `TEAMTAILOR_TOKEN`).
+   - **Tier 2 (curated aggregators):** usajobs (`USAJOBS_API_KEY` +
+     `USAJOBS_UA`), muse (`MUSE_API_KEY`).
+   - **Tier 3 (broad aggregators):** adzuna (`ADZUNA_APP_ID` + `ADZUNA_APP_KEY`,
+     free tier 250/day), jobicy (`JOBICY_TAG`, no key), remoteok
+     (`REMOTEOK_TAG`, no key).
+   - Missing env for any source → silent `[source]: skipped — <reason>`; the
+     pull continues with whatever's configured.
+   - See `docs/plan-listing-sources.md` for the source-by-source rationale and
+     dedup design.
+2. **Match** (`jobs/score-matches.ts`, after ingest) — two-phase per run.
+   Phase 1: harvest any pending Anthropic Message Batch from a prior run
+   (`BatchRun.status = "pending"`). Phase 2: prefilter unscored listings by
+   cosine similarity to the profile query-vector, cap at `SCORE_LIMIT` (env,
+   default 50, prod=300), kick a new batch, persist a `BatchRun` row, inline-
+   poll until it ends or the timeout, then harvest results into `Match` rows.
+   Batches API = 50% off; prompt caching on the shared system+profile blocks
+   keeps repeat cost low.
 3. **Act** (`services/actions.ts`, on-demand) — for a saved listing, Opus
    generates a tailored resume/cover from the bullet atoms, a skill-gap quest, or
    a next step. On-demand only, so Opus cost is bounded to listings I actually
@@ -112,9 +145,14 @@ set/queried outside the typed client). pgvector enabled once with
 
 ## Cost control
 
-- Embeddings: cheap → run on every listing.
-- Match scoring: Sonnet, only past an embedding threshold.
-- Artifact generation: Opus, only on saved listings / explicit request.
+- **Embeddings**: cheap → run on every new listing. Voyage-3.5 free tier
+  covers current volume with a payment method on file.
+- **Match scoring**: Sonnet via Message Batches API (50% off), prompt-cached
+  system + profile blocks (further ~50% off repeat input tokens). Prefilter
+  caps per-run Sonnet spend at `SCORE_LIMIT` listings — top-N nearest the
+  profile in embedding space, so a large feed spends the budget on the most
+  profile-relevant postings.
+- **Artifact generation**: Opus, only on saved listings / explicit request.
 
 Never blind-spend Opus across the whole feed.
 
@@ -142,10 +180,17 @@ is a *learning target*; a high-fit / low-stretch role is a *safe fallback*.
 - ~~**Embedding provider**~~ — resolved: **Voyage** (`voyage-3.5`, 1024-d),
   Anthropic's recommended partner. `EMBED_DIM` = 1024; `vector(1024)` columns on
   `Listing` + `Skill` (migration `add_embeddings`), HNSW cosine indexes.
-- **Listing sources** — which companies' boards to seed first? Curated list of
-  target employers, or a broader aggregator (Adzuna / USAJobs) as a second tier?
+- ~~**Listing sources**~~ — resolved: layered curated + aggregator. 13 adapters
+  across 3 tiers (see Pipeline / Ingest). Cross-source dedup via
+  `fingerprint` + `canonicalUrl`; direct-ATS beats aggregator on collision.
+  Details in `docs/plan-listing-sources.md`.
 - **Staleness** — postings get filled. Reuse window-shopping's staleness-dot
   pattern to flag matches whose listing hasn't been re-seen in N pulls.
+- **Long-pull edge timeout** — Railway's HTTP edge times out around 5 min. A
+  big first-time pull across all sources can exceed that; the api process keeps
+  going server-side but the workflow curl 502s. Idempotent re-fire finishes
+  the tail. Split-per-source endpoints or a fire-and-forget kickoff would
+  eliminate the false alarm.
 
 ## Build order
 
@@ -168,15 +213,7 @@ this doc already; the roadmap just orders the "not yet built" side.
 
 ### Now — small, unfinished
 
-- **Actions Download button** — `POST /api/actions/:id/generate` returns JSON
-  (`{summary, bullets[]}` for resume, etc.); the UI renders it but exposes no
-  download. Add a Download-as-Markdown button per action card (Blob → click),
-  or copy-to-clipboard. Frontend-owned.
-- **Auth-proxy** — [`auth-proxy/`](auth-proxy) (nginx basic-auth) is committed
-  but confirm it's actually fronting the prod api. v1 is single-user data —
-  shouldn't be publicly indexable.
-- **Dead config cleanup** — `SCORE_CONCURRENCY` env var and `scoreListing()`
-  in `matcher.ts` are unreferenced after the batch-API move. Optional prune.
+No small cleanup items currently. Next work starts in v1 product features.
 
 ### Product features — v1 scope
 
