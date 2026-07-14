@@ -71,10 +71,18 @@ export async function scoreMatches(): Promise<ScoreSummary> {
 
   const summaryText = buildProfileSummary(profile);
   const profileVec = toVectorLiteral(await embed(summaryText, "query"));
+  // MATERIALIZED CTE stops Postgres from pushing the HNSW index below the
+  // NOT EXISTS filter. Without it, HNSW returns its ef_search candidates first
+  // and then NOT EXISTS drops all of them once the top-N nearest are already
+  // scored, yielding zero rows even when hundreds of unscored embedded
+  // listings remain.
   const unscored = await prisma.$queryRaw<{ id: string; title: string; jdText: string }[]>`
-    SELECT id, title, "jdText" FROM "Listing" l
-    WHERE NOT EXISTS (SELECT 1 FROM "Match" m WHERE m."listingId" = l.id)
-    ORDER BY l.embedding <=> ${profileVec}::vector NULLS LAST
+    WITH unscored_listings AS MATERIALIZED (
+      SELECT id, title, "jdText", embedding FROM "Listing" l
+      WHERE NOT EXISTS (SELECT 1 FROM "Match" m WHERE m."listingId" = l.id)
+    )
+    SELECT id, title, "jdText" FROM unscored_listings
+    ORDER BY embedding <=> ${profileVec}::vector NULLS LAST
     LIMIT ${SCORE_LIMIT}
   `;
   if (unscored.length === 0) return summary;
