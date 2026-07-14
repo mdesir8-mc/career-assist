@@ -2,9 +2,9 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { Match } from "../../shared/types";
 import { extractJson } from "../lib/json";
 
-const anthropic = new Anthropic();
-const MODEL = "claude-sonnet-5"; // scoring is high-volume — use Sonnet, not Opus
-const MAX_TOKENS = 1536; // headroom so a long rationale + gaps can't truncate the JSON
+export const anthropic = new Anthropic();
+export const MATCHER_MODEL = "claude-sonnet-5"; // high-volume path — Sonnet, not Opus
+export const MATCHER_MAX_TOKENS = 1536; // headroom so a long rationale + gaps can't truncate JSON
 const MAX_ATTEMPTS = 3;
 
 export type Score = Omit<Match, "listingId" | "scoredAt">;
@@ -28,6 +28,44 @@ const SYSTEM = [
   'Respond with ONLY JSON, no prose: { "fit": n, "stretch": n, "odds": n, "rationale": string, "gaps": string[] }',
 ].join("\n");
 
+// Shared shape used by both single-shot messages.create and batches. The
+// cache_control breakpoints keep the prompt-caching win on both paths.
+export type ScoreMessageParams = Anthropic.MessageCreateParamsNonStreaming;
+
+export function buildScoreMessageParams(profileSummary: string, jdText: string): ScoreMessageParams {
+  return {
+    model: MATCHER_MODEL,
+    max_tokens: MATCHER_MAX_TOKENS,
+    system: [
+      { type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } },
+      { type: "text", text: `PROFILE:\n${profileSummary}`, cache_control: { type: "ephemeral" } },
+    ],
+    messages: [{ role: "user", content: `JOB:\n${jdText}` }],
+  };
+}
+
+// Parse an Anthropic response body (single-shot or batch entry) into a Score.
+// Both single-shot messages.create and batches.results return the same Message
+// shape, so the parsing lives here.
+export function parseScoreMessage(msg: Anthropic.Message): Score {
+  const text = msg.content
+    .filter((b): b is Anthropic.TextBlock => b.type === "text")
+    .map((b) => b.text)
+    .join("");
+  return validate(JSON.parse(extractJson(text)));
+}
+
+// Fold a Message's usage tokens into a running CacheUsage tally.
+export function accumulateCacheUsage(usage: CacheUsage, msg: Anthropic.Message): void {
+  const u = msg.usage as Anthropic.Usage & {
+    cache_creation_input_tokens?: number;
+    cache_read_input_tokens?: number;
+  };
+  usage.cacheCreationInputTokens += u.cache_creation_input_tokens ?? 0;
+  usage.cacheReadInputTokens += u.cache_read_input_tokens ?? 0;
+  usage.freshInputTokens += u.input_tokens ?? 0;
+}
+
 // Score one listing against the profile on three axes. The prompt asks the model
 // to justify each number and list concrete gaps (skills the JD wants that the
 // profile lacks), which drives skill-gap quests downstream.
@@ -48,31 +86,9 @@ export async function scoreListing(
   let lastErr: unknown;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
-      const msg = await anthropic.messages.create({
-        model: MODEL,
-        max_tokens: MAX_TOKENS,
-        system: [
-          { type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } },
-          { type: "text", text: `PROFILE:\n${profileSummary}`, cache_control: { type: "ephemeral" } },
-        ],
-        messages: [{ role: "user", content: `JOB:\n${jdText}` }],
-      });
-      if (usage) {
-        // Anthropic's SDK exposes these on `usage`; sum across the run so the
-        // caller can log a single cache-hit summary at the end.
-        const u = msg.usage as Anthropic.Usage & {
-          cache_creation_input_tokens?: number;
-          cache_read_input_tokens?: number;
-        };
-        usage.cacheCreationInputTokens += u.cache_creation_input_tokens ?? 0;
-        usage.cacheReadInputTokens += u.cache_read_input_tokens ?? 0;
-        usage.freshInputTokens += u.input_tokens ?? 0;
-      }
-      const text = msg.content
-        .filter((b): b is Anthropic.TextBlock => b.type === "text")
-        .map((b) => b.text)
-        .join("");
-      return validate(JSON.parse(extractJson(text)));
+      const msg = await anthropic.messages.create(buildScoreMessageParams(profileSummary, jdText));
+      if (usage) accumulateCacheUsage(usage, msg);
+      return parseScoreMessage(msg);
     } catch (err) {
       lastErr = err;
     }

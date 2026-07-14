@@ -1,61 +1,151 @@
 import "dotenv/config";
+import type Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "../lib/prisma";
-import { scoreListing, type CacheUsage } from "../services/matcher";
+import {
+  accumulateCacheUsage,
+  anthropic,
+  buildScoreMessageParams,
+  parseScoreMessage,
+  type CacheUsage,
+} from "../services/matcher";
 import { buildProfileSummary } from "../services/profile-summary";
 import { embed, toVectorLiteral } from "../services/embeddings";
 
 // Score at most this many listings per run — the Sonnet-spend ceiling.
 const SCORE_LIMIT = Number(process.env.SCORE_LIMIT ?? 50);
-// In-flight Sonnet calls. Higher fan-out shortens the run but risks Anthropic
-// rate limits (RPM). 8 keeps the daily 200-call batch comfortably inside limits
-// while dropping wall-time from ~10 min sequential to ~1-2 min.
-const SCORE_CONCURRENCY = Number(process.env.SCORE_CONCURRENCY ?? 8);
+// Inline poll cadence for a pending Message Batch. Anthropic batches often
+// complete in seconds-to-minutes, so wait up to ~3 min inside the request. If
+// the batch is still in_progress after that, we bail and let the next cron pick
+// up the pending BatchRun row.
+const BATCH_POLL_INTERVAL_MS = Number(process.env.BATCH_POLL_INTERVAL_MS ?? 15_000);
+const BATCH_POLL_TIMEOUT_MS = Number(process.env.BATCH_POLL_TIMEOUT_MS ?? 180_000);
+
+export interface ScoreSummary {
+  harvested: number;
+  failed: number;
+  kicked: string | null; // batchId newly kicked this run
+  stillPending: string | null; // batchId that hasn't ended yet
+  requested: number; // requests included in the newly kicked batch
+  usage: CacheUsage;
+}
 
 // Cron entrypoint: score listings that don't yet have a Match. Runs after
-// pull-listings. Prefilter: embed the profile as a query vector and score the
-// SCORE_LIMIT listings nearest it in embedding space, so a large feed spends the
-// LLM budget on the most relevant postings first (un-embedded rows sort last).
-export async function scoreMatches() {
+// pull-listings. Uses Anthropic's Message Batches API (50% off input+output)
+// with prompt caching baked into each request. One BatchRun row tracks the
+// in-flight batch so an unfinished batch can be harvested on the next cron.
+//
+// Prefilter: embed the profile as a query vector and score the SCORE_LIMIT
+// listings nearest it in embedding space so the LLM budget is spent on the most
+// profile-relevant postings (un-embedded rows sort last).
+export async function scoreMatches(): Promise<ScoreSummary> {
+  const usage: CacheUsage = { cacheCreationInputTokens: 0, cacheReadInputTokens: 0, freshInputTokens: 0 };
+  const summary: ScoreSummary = { harvested: 0, failed: 0, kicked: null, stillPending: null, requested: 0, usage };
+
+  // Phase 1 — harvest any pending batch from a prior run.
+  const pending = await prisma.batchRun.findFirst({
+    where: { status: "pending", purpose: "score" },
+    orderBy: { createdAt: "asc" },
+  });
+  if (pending) {
+    const state = await pollBatch(pending.batchId, BATCH_POLL_TIMEOUT_MS);
+    if (state.processing_status === "ended") {
+      const h = await harvestBatch(pending.batchId, usage);
+      summary.harvested += h.harvested;
+      summary.failed += h.failed;
+      await prisma.batchRun.update({
+        where: { id: pending.id },
+        data: { status: "ended", endedAt: new Date() },
+      });
+    } else {
+      // Batch still processing after timeout — punt to the next cron run.
+      summary.stillPending = pending.batchId;
+      return summary;
+    }
+  }
+
+  // Phase 2 — kick a new batch for any unscored listings.
   const profile = await prisma.profile.findFirst({
     include: { skills: true, bullets: true, education: true, links: true, preferences: true },
   });
   if (!profile) throw new Error("no profile — seed one first");
 
-  const summary = buildProfileSummary(profile);
-  const profileVec = toVectorLiteral(await embed(summary, "query"));
+  const summaryText = buildProfileSummary(profile);
+  const profileVec = toVectorLiteral(await embed(summaryText, "query"));
   const unscored = await prisma.$queryRaw<{ id: string; title: string; jdText: string }[]>`
     SELECT id, title, "jdText" FROM "Listing" l
     WHERE NOT EXISTS (SELECT 1 FROM "Match" m WHERE m."listingId" = l.id)
     ORDER BY l.embedding <=> ${profileVec}::vector NULLS LAST
     LIMIT ${SCORE_LIMIT}
   `;
+  if (unscored.length === 0) return summary;
 
-  let scored = 0;
+  const requests = unscored.map((l) => ({
+    custom_id: l.id,
+    params: buildScoreMessageParams(summaryText, l.jdText),
+  }));
+  const batch = await anthropic.messages.batches.create({ requests });
+  await prisma.batchRun.create({
+    data: { batchId: batch.id, purpose: "score", requestCount: requests.length },
+  });
+  summary.kicked = batch.id;
+  summary.requested = requests.length;
+
+  // Inline-poll the freshly kicked batch. If it finishes inside the budget,
+  // harvest now so the cron run returns a complete summary.
+  const state = await pollBatch(batch.id, BATCH_POLL_TIMEOUT_MS);
+  if (state.processing_status === "ended") {
+    const h = await harvestBatch(batch.id, usage);
+    summary.harvested += h.harvested;
+    summary.failed += h.failed;
+    await prisma.batchRun.update({
+      where: { batchId: batch.id },
+      data: { status: "ended", endedAt: new Date() },
+    });
+  } else {
+    summary.stillPending = batch.id;
+  }
+  return summary;
+}
+
+async function pollBatch(batchId: string, timeoutMs: number): Promise<Anthropic.Messages.MessageBatch> {
+  const deadline = Date.now() + timeoutMs;
+  // First fetch is immediate — Anthropic often finishes small batches within
+  // a few seconds, so avoid an interval wait before the first check.
+  let b = await anthropic.messages.batches.retrieve(batchId);
+  while (b.processing_status !== "ended" && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, BATCH_POLL_INTERVAL_MS));
+    b = await anthropic.messages.batches.retrieve(batchId);
+  }
+  return b;
+}
+
+async function harvestBatch(batchId: string, usage: CacheUsage): Promise<{ harvested: number; failed: number }> {
+  let harvested = 0;
   let failed = 0;
-  const usage: CacheUsage = { cacheCreationInputTokens: 0, cacheReadInputTokens: 0, freshInputTokens: 0 };
-  // Bounded fan-out: N workers race through the queue. Prompt caching still
-  // hits — call #1 writes the cache, the rest read it (5-min TTL comfortably
-  // covers the shortened run).
-  const queue = [...unscored];
-  const worker = async () => {
-    while (queue.length) {
-      const listing = queue.shift();
-      if (!listing) return;
-      try {
-        const result = await scoreListing(summary, listing.jdText, usage);
-        await prisma.match.create({ data: { listingId: listing.id, ...result } });
-        scored++;
-      } catch (e) {
-        // One bad listing/response shouldn't sink the whole batch; log and move on.
-        failed++;
-        console.error(`score failed for ${listing.id} (${listing.title}):`, (e as Error).message);
-      }
+  const results = await anthropic.messages.batches.results(batchId);
+  for await (const entry of results) {
+    if (entry.result.type !== "succeeded") {
+      failed++;
+      console.error(`batch ${batchId} entry ${entry.custom_id} status=${entry.result.type}`);
+      continue;
     }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(SCORE_CONCURRENCY, unscored.length) }, worker),
-  );
-  return { scored, failed, skipped: unscored.length - scored - failed, usage };
+    try {
+      accumulateCacheUsage(usage, entry.result.message);
+      const score = parseScoreMessage(entry.result.message);
+      // Upsert defensively — the prefilter selects only unscored listings, but
+      // if a Match already exists for some reason, don't crash the harvest.
+      await prisma.match.upsert({
+        where: { listingId: entry.custom_id },
+        create: { listingId: entry.custom_id, ...score },
+        update: score,
+      });
+      harvested++;
+    } catch (e) {
+      failed++;
+      console.error(`harvest parse failed ${entry.custom_id}:`, (e as Error).message);
+    }
+  }
+  return { harvested, failed };
 }
 
 if (require.main === module) {
@@ -63,8 +153,10 @@ if (require.main === module) {
     .then((r) => {
       const u = r.usage;
       console.log(
-        `score-matches: scored ${r.scored}, failed ${r.failed}, skipped ${r.skipped}; ` +
-          `cache write=${u.cacheCreationInputTokens} read=${u.cacheReadInputTokens} fresh=${u.freshInputTokens}`,
+        `score-matches: harvested ${r.harvested}, failed ${r.failed}` +
+          (r.kicked ? `, kicked ${r.kicked} (n=${r.requested})` : "") +
+          (r.stillPending ? `, still pending ${r.stillPending}` : "") +
+          `; cache write=${u.cacheCreationInputTokens} read=${u.cacheReadInputTokens} fresh=${u.freshInputTokens}`,
       );
       process.exit(0);
     })

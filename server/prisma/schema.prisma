@@ -141,6 +141,18 @@ model Action {
   @@index([listingId])
 }
 
+// Anthropic Message Batches API state. One row per submitted batch; harvested
+// runs are kept for audit but hold no listing state (Matches are the truth).
+model BatchRun {
+  id           String    @id @default(cuid())
+  batchId      String    @unique
+  purpose      String    @default("score") // score (future: parse | actions)
+  status       String    @default("pending") // pending | ended | failed
+  requestCount Int
+  createdAt    DateTime  @default(now())
+  endedAt      DateTime?
+}
+
 model ResumeDocument {
   id                String    @id @default(cuid())
   profileId         String
