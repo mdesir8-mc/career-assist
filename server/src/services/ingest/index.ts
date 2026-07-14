@@ -9,6 +9,7 @@ import { personioAdapter } from "./personio";
 import { recruiteeAdapter } from "./recruitee";
 import { remoteokAdapter } from "./remoteok";
 import { smartrecruitersAdapter } from "./smartrecruiters";
+import { teamtailorAdapter } from "./teamtailor";
 import { usajobsAdapter } from "./usajobs";
 import { workableAdapter } from "./workable";
 
@@ -38,6 +39,7 @@ export const adapters: SourceAdapter[] = [
   smartrecruitersAdapter,
   recruiteeAdapter,
   personioAdapter,
+  teamtailorAdapter,
   usajobsAdapter,
   museAdapter,
   adzunaAdapter,
