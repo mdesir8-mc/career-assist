@@ -161,6 +161,66 @@ is a *learning target*; a high-fit / low-stretch role is a *safe fallback*.
    quest/next_step (`services/actions.ts`), assembled from bullet atoms; verified
    the resume draws real bullets and the quest targets the match's skill gaps.
 
+## Roadmap
+
+Living list. Grouped by scope, not calendar. Each entry belongs somewhere in
+this doc already; the roadmap just orders the "not yet built" side.
+
+### Now — small, unfinished
+
+- **Actions Download button** — `POST /api/actions/:id/generate` returns JSON
+  (`{summary, bullets[]}` for resume, etc.); the UI renders it but exposes no
+  download. Add a Download-as-Markdown button per action card (Blob → click),
+  or copy-to-clipboard. Frontend-owned.
+- **Auth-proxy** — [`auth-proxy/`](auth-proxy) (nginx basic-auth) is committed
+  but confirm it's actually fronting the prod api. v1 is single-user data —
+  shouldn't be publicly indexable.
+- **Dead config cleanup** — `SCORE_CONCURRENCY` env var and `scoreListing()`
+  in `matcher.ts` are unreferenced after the batch-API move. Optional prune.
+
+### Product features — v1 scope
+
+- **Staleness dots** — see Open Questions. Flag matches whose listing hasn't
+  been re-seen in N pulls; postings get filled and the feed rots otherwise.
+- **Match rescoring on profile change** — profile edits leave existing
+  matches stale. Provide a "rescore" action that clears matches and lets the
+  next cron pick them up, or auto-invalidate on any profile update.
+- **Batch API for actions** — only relevant if the user ever generates
+  artifacts across many listings at once. Currently on-demand, single-shot.
+  Opus batch discount is 50%; not urgent at hand-picked volume.
+
+### Data quality
+
+- **SmartRecruiters count mismatch** — adapter pulls 99 in prod vs 419 upstream.
+  Pagination or intentional cap; audit `services/ingest/smartrecruiters.ts`.
+- **Aggregator tuning** — Jobicy defaults to `count=50` per call. Bump if you
+  want more per source.
+- **Dedup effectiveness** — `fingerprint` + `canonicalUrl` uniqueness added;
+  worth periodic sanity-check that cross-source duplicates fold.
+
+### Reliability / ops
+
+- **Cron failure alerting** — GitHub Actions failures are silent. Slack or
+  email hook when `daily-jobs` fails.
+- **Listing retention** — DB grows monotonically. Prune listings not re-seen
+  in N days (ties into Staleness dots — same signal).
+- **BatchRun cleanup** — one row per daily batch. Auto-prune `ended` rows
+  older than 30 days.
+- **Observability** — score-matches logs cache/token usage per run to stdout.
+  Consider persisting per-run stats (matches scored, tokens spent) to a small
+  table for cost trend visibility.
+
+### Phase 2 (out of scope for v1 by design)
+
+Listed in Goals for context; do not build without a scope reset:
+
+- Auth + multi-user
+- Application-tracker kanban
+- Daily email digest
+- `warm_path` action (needs contacts import)
+- `prep` action (interview questions from JD × gaps)
+- Mobile app
+
 ## Local dev
 
 Throwaway pgvector container (mirrors window-shopping's `ws-throwaway` pattern):
