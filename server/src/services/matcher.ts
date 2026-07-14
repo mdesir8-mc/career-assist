@@ -9,6 +9,14 @@ const MAX_ATTEMPTS = 3;
 
 export type Score = Omit<Match, "listingId" | "scoredAt">;
 
+// Per-run cache-usage totals surfaced by score-matches for observability.
+export interface CacheUsage {
+  cacheCreationInputTokens: number;
+  cacheReadInputTokens: number;
+  freshInputTokens: number;
+}
+
+
 const SYSTEM = [
   "You are a career matcher. Given a candidate profile and a job description,",
   "score three axes, each 0-100:",
@@ -27,16 +35,39 @@ const SYSTEM = [
 // Retries transient bad output (truncated / non-JSON responses): the parse or
 // validate step throws, we re-ask up to MAX_ATTEMPTS. score-matches' per-listing
 // try/catch is the final backstop so one persistently bad listing can't sink the batch.
-export async function scoreListing(profileSummary: string, jdText: string): Promise<Score> {
+// Prompt caching: the SYSTEM instructions and the profile summary are identical
+// across every call in a score-matches run — mark them as cacheable so calls 2..N
+// bill 10% for that prefix instead of 100%. Cache TTL is 5 minutes, which easily
+// covers a full sequential batch. The JD stays in user content so each request
+// has a distinct cache-miss suffix.
+export async function scoreListing(
+  profileSummary: string,
+  jdText: string,
+  usage?: CacheUsage,
+): Promise<Score> {
   let lastErr: unknown;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
       const msg = await anthropic.messages.create({
         model: MODEL,
         max_tokens: MAX_TOKENS,
-        system: SYSTEM,
-        messages: [{ role: "user", content: `PROFILE:\n${profileSummary}\n\nJOB:\n${jdText}` }],
+        system: [
+          { type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } },
+          { type: "text", text: `PROFILE:\n${profileSummary}`, cache_control: { type: "ephemeral" } },
+        ],
+        messages: [{ role: "user", content: `JOB:\n${jdText}` }],
       });
+      if (usage) {
+        // Anthropic's SDK exposes these on `usage`; sum across the run so the
+        // caller can log a single cache-hit summary at the end.
+        const u = msg.usage as Anthropic.Usage & {
+          cache_creation_input_tokens?: number;
+          cache_read_input_tokens?: number;
+        };
+        usage.cacheCreationInputTokens += u.cache_creation_input_tokens ?? 0;
+        usage.cacheReadInputTokens += u.cache_read_input_tokens ?? 0;
+        usage.freshInputTokens += u.input_tokens ?? 0;
+      }
       const text = msg.content
         .filter((b): b is Anthropic.TextBlock => b.type === "text")
         .map((b) => b.text)

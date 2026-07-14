@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { prisma } from "../lib/prisma";
-import { scoreListing } from "../services/matcher";
+import { scoreListing, type CacheUsage } from "../services/matcher";
 import { buildProfileSummary } from "../services/profile-summary";
 import { embed, toVectorLiteral } from "../services/embeddings";
 
@@ -28,9 +28,10 @@ export async function scoreMatches() {
 
   let scored = 0;
   let failed = 0;
+  const usage: CacheUsage = { cacheCreationInputTokens: 0, cacheReadInputTokens: 0, freshInputTokens: 0 };
   for (const listing of unscored) {
     try {
-      const result = await scoreListing(summary, listing.jdText);
+      const result = await scoreListing(summary, listing.jdText, usage);
       await prisma.match.create({ data: { listingId: listing.id, ...result } });
       scored++;
     } catch (e) {
@@ -39,13 +40,17 @@ export async function scoreMatches() {
       console.error(`score failed for ${listing.id} (${listing.title}):`, (e as Error).message);
     }
   }
-  return { scored, failed, skipped: unscored.length - scored - failed };
+  return { scored, failed, skipped: unscored.length - scored - failed, usage };
 }
 
 if (require.main === module) {
   scoreMatches()
     .then((r) => {
-      console.log(`score-matches: scored ${r.scored}, failed ${r.failed}, skipped ${r.skipped}`);
+      const u = r.usage;
+      console.log(
+        `score-matches: scored ${r.scored}, failed ${r.failed}, skipped ${r.skipped}; ` +
+          `cache write=${u.cacheCreationInputTokens} read=${u.cacheReadInputTokens} fresh=${u.freshInputTokens}`,
+      );
       process.exit(0);
     })
     .catch((e) => {
