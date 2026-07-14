@@ -1,6 +1,6 @@
 # Career Assist — Session Memory / Handoff
 
-Point-in-time handoff for a fresh session rooted in this repo. Last updated 2026-07-10.
+Point-in-time handoff for a fresh session rooted in this repo. Last updated 2026-07-14.
 Verify code claims against the actual tree before relying on them.
 
 ## What this is
@@ -20,7 +20,7 @@ Separate repo from window-shopping. Nothing imported across; conventions copied.
 - Frontend: React + Vite + TypeScript, React Query, Zustand. Root `src/`.
 - Backend: Express + Prisma, Postgres (Railway in prod) with **pgvector**. `server/`.
 - LLM: `@anthropic-ai/sdk` — Sonnet (`claude-sonnet-5`) for match scoring,
-  Opus (`claude-opus-4-8`) for artifact generation + profile parse.
+  Opus (`claude-opus-4-5`) for artifact generation + profile parse.
 - Embeddings: Voyage (`voyage-3.5`, 1024-d) for listing/profile prefilter.
 - Deploy target: Railway. Releases: semantic-release + Conventional Commits.
 
@@ -32,8 +32,11 @@ src/            React frontend (ProfilePage live; Matches/Listings/Actions UI TO
   pages/        ProfilePage.tsx dossier/intake/editor UI
 server/
   src/routes    profile, listings, matches, actions, jobs (all live)
-  src/services  ingest/ (Ashby adapter), embeddings (Voyage), matcher (Sonnet),
-                actions + profile-parse (Opus), profile-summary
+  src/services  ingest/ (ashby, lever, greenhouse, workable, smartrecruiters,
+                recruitee, personio, teamtailor, usajobs, adzuna, muse, jobicy,
+                remoteok — SourceAdapter interface w/ tier + cross-source dedup
+                via fingerprint + canonicalUrl), embeddings (Voyage), matcher
+                (Sonnet), actions + profile-parse (Opus), profile-summary
   src/jobs      pull-listings, score-matches (cron entrypoints; live)
   prisma        schema.prisma + migrations/ (pgvector + embeddings applied)
 .github/        daily-jobs workflow calls guarded cron endpoints
@@ -41,26 +44,35 @@ shared/types.ts shared frontend<->server types
 docs/technical-design.md   full design (source of truth for decisions)
 ```
 
-## State (2026-07-10)
+## State (2026-07-14)
 
-- Git: `main` tracks `origin/main` at `bdd30cc` (`docs: note prod DB is Railway
-  Postgres, not Neon`). Remote: `https://github.com/mdesir8-mc/career-assist.git`.
-- Working tree has existing local edits: `.claude/launch.json`,
-  `src/api/profile.ts`, `src/pages/ProfilePage.tsx`, `src/styles/dossier.css`;
-  `AGENTS.md` is untracked. Treat these as user/work-in-progress changes and
-  do not overwrite casually.
-- Build order:
+- Git: `main` tracks `origin/main` at `08169d5` (`feat(ingest): add teamtailor
+  adapter`). Remote: `https://github.com/mdesir8-mc/career-assist.git`.
+- Working tree: `.railway-config-pull-16097/` and `AGENTS.md` untracked — do not
+  touch unless asked.
+- Build order (all done):
   1. Scaffold + db + migrations ✅
-  2. Profile CRUD + Opus parse + editor UI ✅ (verified end-to-end vs local pgvector)
+  2. Profile CRUD + Opus parse + editor UI ✅
   3. Ingest one Ashby board → listings land + embeddings ✅
-  4. Match scorer → ranked fit/stretch/odds ✅
+  4. Match scorer → ranked fit/stretch/odds ✅ (Sonnet 3-axis + pgvector prefilter)
   5. Action generation → resume/cover/quest/next_step from bullet atoms ✅
-- Current frontend surface: profile dossier only. Listings, matches, and actions
-  are available through API/job routes but do not yet have React views.
-- Next high-leverage task: build the Matches/Listings/Actions frontend loop
-  (ranked feed, action generation buttons, rendered action payloads).
-- Type checks passed on 2026-07-10:
-  `npm run typecheck` and `npx tsc -p server/tsconfig.json --noEmit`.
+- Prod (Railway): api + web + Postgres+pgvector shipped 2026-07-10. Daily-jobs
+  GitHub Action cron live. Prod DB seeded with Michael Desir profile (21 skills
+  / 10 bullets / DMV+80k prefs). Prefilter+scorer verified end-to-end.
+- Ingest sources expansion (Codex-implemented, docs/plan-listing-sources.md):
+  9 commits from 213d7b8 to 08169d5. 13 adapters total across 3 tiers with
+  fingerprint + canonicalUrl cross-source dedup. Prod pull 2026-07-14 landed
+  2013 upserts / 1954 embeddings; scored 50 top-prefilter matches, top hit
+  Caterpillar Junior Data Analyst fit=78 odds=55.
+- Prod aggregator keys still unset (USAJOBS_API_KEY, MUSE_API_KEY,
+  ADZUNA_APP_ID+KEY, TEAMTAILOR_TOKEN). Silent-skip logs them; no ingest until
+  keys are added on Railway api service.
+- Frontend live in prod (`web-production-9f57f.up.railway.app`) with dossier
+  intake + resume studio; matches/actions UI further along than 2026-07-10 note
+  suggested (see git log for details). Resume action returns text JSON with no
+  download UI — plan / task in `docs/plan-listing-sources.md` sibling folder
+  if pursued.
+- Type checks pass: `npm run typecheck` and `npx tsc -p server/tsconfig.json --noEmit`.
 
 ## Local dev
 
@@ -72,8 +84,10 @@ docker run -d --name ca-throwaway -e POSTGRES_PASSWORD=ca -e POSTGRES_DB=career_
 ```
 
 `server/.env` (gitignored) points `DATABASE_URL` at it. Key env vars:
-`DATABASE_URL`, `ANTHROPIC_API_KEY`, `VOYAGE_API_KEY`, `ASHBY_BOARDS`,
-`CRON_SECRET`, `APP_BASE_URL`.
+`DATABASE_URL`, `ANTHROPIC_API_KEY`, `VOYAGE_API_KEY`, `CRON_SECRET`,
+`APP_BASE_URL`, plus one `<SOURCE>_BOARDS` per direct ATS adapter and one
+key set per aggregator (see `server/.env.example`). Every source silently
+skips when its env is unset — activate what you have keys/slugs for.
 
 Boot:
 
@@ -99,25 +113,32 @@ Container `ca-throwaway` may still be running from prior sessions.
   rationale and gaps. The earlier graphify skill-adjacency idea was tried and
   reverted; whole-JD skill cosine made fit worse on wrong-fit roles.
 - **Three-axis score** — keep fit/stretch/odds separate (badges/radar), never averaged.
-- **Ingest source** — public ATS JSON (Ashby first: `posting-api/job-board/{slug}`,
-  no auth). Lever + Greenhouse share the shape, slot behind same BoardAdapter.
+- **Ingest sources** — `SourceAdapter { source, tier, fetchAll }` in
+  `server/src/services/ingest/`. Tier 1 = direct ATS JSON (ashby, lever,
+  greenhouse, workable, smartrecruiters, recruitee, personio, teamtailor).
+  Tier 2 = curated aggregators (usajobs, muse). Tier 3 = broad aggregators
+  (adzuna, jobicy, remoteok). Cross-source dedup via unique `fingerprint`
+  (sha1 company|title|location) + unique `canonicalUrl`; lower tier replaces
+  higher on collision. Registry sorted tier-ascending so direct ATS lands
+  first. Details in `docs/plan-listing-sources.md`.
 - **Actions** — on-demand Opus only (bounded spend). resume/cover/quest/next_step in v1.
 - **Cron** — GitHub Actions workflow POSTs `/api/jobs/pull`, then
   `/api/jobs/score`, guarded by `x-cron-secret`.
 
 ## Open questions (unresolved)
 
-- **Listing sources** — which target-company boards to seed first (curated ~20-30
-  vs aggregator like Adzuna/USAJobs as tier 2).
 - **Staleness** — reuse window-shopping's staleness-dot pattern for filled postings.
-- **Frontend information architecture** — whether the next UI should be one ranked
-  feed with inline actions, or separate Listings / Matches / Actions tabs.
+- **Resume/cover download** — actions API returns text JSON; frontend renders it,
+  no download button. Copy-to-clipboard or download-as-md would close the loop.
+- **Matcher parse retries** — ~1/56 Sonnet responses non-JSON; try/catch skips
+  cleanly but a smarter retry-on-parse-fail would recover them.
 
 ## Conventions
 
 - Conventional Commits enforced (semantic-release): `fix: feat: feat!: docs:
   refactor: test: chore:`. Specific subjects, never vague.
-- Commit messages end with `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`.
+- Commit messages end with a `Co-Authored-By:` trailer for the model that
+  drove the change (e.g. `Claude Opus 4.7 <noreply@anthropic.com>`).
 - Don't push/merge unprompted.
 
 ## Notion mirror
