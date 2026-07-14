@@ -2,10 +2,12 @@ import type { Listing } from "../../../shared/types";
 import { adzunaAdapter } from "./adzuna";
 import { ashbyAdapter } from "./ashby";
 import { greenhouseAdapter } from "./greenhouse";
+import { jobicyAdapter } from "./jobicy";
 import { leverAdapter } from "./lever";
 import { museAdapter } from "./muse";
 import { personioAdapter } from "./personio";
 import { recruiteeAdapter } from "./recruitee";
+import { remoteokAdapter } from "./remoteok";
 import { smartrecruitersAdapter } from "./smartrecruiters";
 import { usajobsAdapter } from "./usajobs";
 import { workableAdapter } from "./workable";
@@ -39,4 +41,6 @@ export const adapters: SourceAdapter[] = [
   usajobsAdapter,
   museAdapter,
   adzunaAdapter,
+  jobicyAdapter,
+  remoteokAdapter,
 ].sort((a, b) => a.tier - b.tier);
