@@ -12,6 +12,10 @@ export const EMBED_DIM = 1024;
 const MODEL = "voyage-3.5";
 const ENDPOINT = "https://api.voyageai.com/v1/embeddings";
 const MAX_BATCH = 128; // Voyage caps inputs per request
+// Voyage caps a request at 320k tokens. We don't have the tokenizer here, so
+// budget on a conservative chars/token estimate with headroom for the miss.
+const MAX_BATCH_TOKENS = 280_000;
+const CHARS_PER_TOKEN = 3.5; // deliberately low → over-estimates tokens → smaller batches
 const MAX_RETRIES = 5;
 
 // input_type tunes the vector for its role: "document" for stored JDs/skills,
@@ -54,13 +58,43 @@ export async function embed(text: string, inputType: InputType = "document"): Pr
   return vec;
 }
 
-// Batch-embed, chunking to Voyage's per-request cap. Preserves input order.
+// Split items into groups that each fit Voyage's per-request caps (128 inputs
+// AND 320k tokens), using `text` to size each item. A single item never breaches
+// the token cap on its own — Voyage truncates each input to its per-input limit —
+// so we only guard the per-request sum. Preserves input order.
+export function chunkForEmbedding<T>(items: T[], text: (item: T) => string): T[][] {
+  const chunks: T[][] = [];
+  let chunk: T[] = [];
+  let chunkTokens = 0;
+
+  for (const item of items) {
+    const tokens = estimateTokens(text(item));
+    if (chunk.length > 0 && (chunk.length >= MAX_BATCH || chunkTokens + tokens > MAX_BATCH_TOKENS)) {
+      chunks.push(chunk);
+      chunk = [];
+      chunkTokens = 0;
+    }
+    chunk.push(item);
+    chunkTokens += tokens;
+  }
+  if (chunk.length > 0) chunks.push(chunk);
+
+  return chunks;
+}
+
+// Batch-embed, chunking to Voyage's per-request caps. Preserves input order.
+// Callers that need to persist incrementally should drive chunkForEmbedding +
+// embed() themselves so partial progress survives a mid-run failure.
 export async function embedBatch(texts: string[], inputType: InputType = "document"): Promise<number[][]> {
   const out: number[][] = [];
-  for (let i = 0; i < texts.length; i += MAX_BATCH) {
-    out.push(...(await callVoyage(texts.slice(i, i + MAX_BATCH), inputType)));
+  for (const chunk of chunkForEmbedding(texts, (t) => t)) {
+    out.push(...(await callVoyage(chunk, inputType)));
   }
   return out;
+}
+
+function estimateTokens(text: string): number {
+  return Math.ceil(text.length / CHARS_PER_TOKEN);
 }
 
 // Serialize a JS number[] to the pgvector text literal, e.g. "[0.1,0.2,...]".

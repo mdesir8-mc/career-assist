@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { prisma } from "../lib/prisma";
 import { adapters, type RawListing } from "../services/ingest";
-import { embedBatch, toVectorLiteral } from "../services/embeddings";
+import { chunkForEmbedding, embedBatch, toVectorLiteral } from "../services/embeddings";
 
 // Cron entrypoint: pull every configured listing source, upsert new listings, embed JDs.
 // Run daily. Idempotent via the (source, extId) unique constraint.
@@ -75,20 +75,28 @@ async function replaceIfBetterTier(id: string, existingTier: number, raw: RawLis
 // Backfill embeddings for any listing whose vector is unset. Decoupled from the
 // upsert loop so a failed embed run retries next pull instead of losing rows, and
 // so we never re-embed (re-spend) a JD we've already vectorized.
+//
+// Persist per Voyage-sized chunk: a mid-run failure (rate limit, token cap) keeps
+// every chunk already written, and the `embedding IS NULL` filter means the next
+// run resumes from exactly where this one stopped — no lost work, no re-spend.
 async function embedPending(): Promise<number> {
   const pending = await prisma.$queryRaw<{ id: string; jdText: string }[]>`
     SELECT "id", "jdText" FROM "Listing" WHERE "embedding" IS NULL AND "jdText" <> ''
   `;
   if (pending.length === 0) return 0;
 
-  const vectors = await embedBatch(pending.map((p) => p.jdText));
-  for (let i = 0; i < pending.length; i++) {
-    await prisma.$executeRaw`
-      UPDATE "Listing" SET "embedding" = ${toVectorLiteral(vectors[i])}::vector
-      WHERE "id" = ${pending[i].id}
-    `;
+  let embedded = 0;
+  for (const chunk of chunkForEmbedding(pending, (p) => p.jdText)) {
+    const vectors = await embedBatch(chunk.map((p) => p.jdText));
+    for (let i = 0; i < chunk.length; i++) {
+      await prisma.$executeRaw`
+        UPDATE "Listing" SET "embedding" = ${toVectorLiteral(vectors[i])}::vector
+        WHERE "id" = ${chunk[i].id}
+      `;
+    }
+    embedded += chunk.length;
   }
-  return pending.length;
+  return embedded;
 }
 
 if (require.main === module) {
