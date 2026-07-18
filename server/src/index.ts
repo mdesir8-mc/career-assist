@@ -9,6 +9,7 @@ import matchRoutes from "./routes/matches";
 import actionRoutes from "./routes/actions";
 import resumeRoutes from "./routes/resumes";
 import jobRoutes from "./routes/jobs";
+import { requireAuth } from "./middleware/auth";
 import { errorHandler } from "./utils/http";
 
 export function createApp() {
@@ -20,12 +21,13 @@ export function createApp() {
   app.use(cookieParser());
 
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
+  app.use("/api/jobs", jobRoutes);
+  app.use(requireAuth);
   app.use("/api/profile", profileRoutes);
   app.use("/api/listings", listingRoutes);
   app.use("/api/matches", matchRoutes);
   app.use("/api/actions", actionRoutes);
   app.use("/api/resumes", resumeRoutes);
-  app.use("/api/jobs", jobRoutes);
 
   app.use(errorHandler);
   return app;

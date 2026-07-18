@@ -48,17 +48,24 @@ docs/technical-design.md   full design (source of truth for decisions)
 
 - Git: `main` tracks `origin/main` at `08169d5` (`feat(ingest): add teamtailor
   adapter`). Remote: `https://github.com/mdesir8-mc/career-assist.git`.
-- Working tree: `.railway-config-pull-16097/` and `AGENTS.md` untracked — do not
-  touch unless asked.
+- Working tree: auth hardening / roadmap cleanup changes are uncommitted
+  (`auth-proxy/`, `server/src/middleware/auth.ts`, `server/src/index.ts`,
+  `server/src/services/matcher.ts`, `server/.env.example`, docs). Existing
+  `.railway-config-pull-16097/` and `AGENTS.md` are untracked — do not touch
+  unless asked.
 - Build order (all done):
   1. Scaffold + db + migrations ✅
   2. Profile CRUD + Opus parse + editor UI ✅
   3. Ingest one Ashby board → listings land + embeddings ✅
   4. Match scorer → ranked fit/stretch/odds ✅ (Sonnet 3-axis + pgvector prefilter)
   5. Action generation → resume/cover/quest/next_step from bullet atoms ✅
-- Prod (Railway): api + web + Postgres+pgvector shipped 2026-07-10. Daily-jobs
-  GitHub Action cron live. Prod DB seeded with Michael Desir profile (21 skills
-  / 10 bullets / DMV+80k prefs). Prefilter+scorer verified end-to-end.
+- Prod (Railway): api + web + auth-proxy + Postgres+pgvector live. Public
+  entrypoint is `https://auth-proxy-production-be09.up.railway.app` (nginx Basic
+  Auth). Direct API `https://api-production-6a38.up.railway.app` still exists
+  for proxy/cron, but private routes now return 401 without Basic Auth; `/api/jobs/*`
+  remains guarded by `CRON_SECRET`. Daily-jobs GitHub Action cron live. Prod DB
+  seeded with Michael Desir profile (21 skills / 10 bullets / DMV+80k prefs).
+  Prefilter+scorer verified end-to-end.
 - Ingest sources expansion (Codex-implemented, docs/plan-listing-sources.md):
   9 commits from 213d7b8 to 08169d5. 13 adapters total across 3 tiers with
   fingerprint + canonicalUrl cross-source dedup. Prod pull 2026-07-14 landed
@@ -67,11 +74,9 @@ docs/technical-design.md   full design (source of truth for decisions)
 - Prod aggregator keys still unset (USAJOBS_API_KEY, MUSE_API_KEY,
   ADZUNA_APP_ID+KEY, TEAMTAILOR_TOKEN). Silent-skip logs them; no ingest until
   keys are added on Railway api service.
-- Frontend live in prod (`web-production-9f57f.up.railway.app`) with dossier
-  intake + resume studio; matches/actions UI further along than 2026-07-10 note
-  suggested (see git log for details). Resume action returns text JSON with no
-  download UI — plan / task in `docs/plan-listing-sources.md` sibling folder
-  if pursued.
+- Frontend live in prod through auth-proxy with dossier intake + resume studio;
+  matches/actions UI further along than 2026-07-10 note suggested (see git log
+  for details). Action Markdown download links and resume PDF downloads are live.
 - Type checks pass: `npm run typecheck` and `npx tsc -p server/tsconfig.json --noEmit`.
 
 ## Local dev
