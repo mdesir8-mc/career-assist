@@ -17,21 +17,34 @@ function requireCron(header: unknown) {
   if (header !== expected) throw new HttpError(401, "bad cron secret");
 }
 
-router.post("/pull", async (req, res, next) => {
+// pull/embed and score can each run longer than Railway's ~5-min edge request
+// cap, so we ACK with 202 and run the job detached instead of holding the
+// connection open (which 502s and makes the cron caller report failure even
+// though the work is fine). Progress is durable: pull-listings persists
+// embeddings per chunk and both jobs filter on unfinished rows (embedding IS
+// NULL / match IS NULL), so a container restart mid-run just resumes next cron.
+// Trade-off: the HTTP response no longer carries the run summary — it's logged.
+function runDetached(name: string, job: () => Promise<unknown>) {
+  job()
+    .then((summary) => console.log(`[${name}] done`, summary))
+    .catch((e) => console.error(`[${name}] failed`, e));
+}
+
+router.post("/pull", (req, res, next) => {
   try {
     requireCron(req.header("x-cron-secret"));
-    const summary = await pullListings();
-    res.json({ ok: true, ...summary });
+    runDetached("pull-listings", pullListings);
+    res.status(202).json({ ok: true, started: true });
   } catch (e) {
     next(e);
   }
 });
 
-router.post("/score", async (req, res, next) => {
+router.post("/score", (req, res, next) => {
   try {
     requireCron(req.header("x-cron-secret"));
-    const summary = await scoreMatches();
-    res.json({ ok: true, ...summary });
+    runDetached("score-matches", scoreMatches);
+    res.status(202).json({ ok: true, started: true });
   } catch (e) {
     next(e);
   }
