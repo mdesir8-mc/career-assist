@@ -1,0 +1,19 @@
+name: harvest
+
+# Hourly harvest of any pending score batch. The daily score job kicks an
+# Anthropic Message Batch and only harvests it on its *next* daily run, so
+# results could sit up to ~24h. This pulls them in within the hour instead.
+# Kick-free and idempotent: a no-op when nothing is pending.
+on:
+  schedule:
+    - cron: "0 * * * *" # top of every hour
+  workflow_dispatch:
+
+jobs:
+  harvest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: harvest-batch
+        run: |
+          curl -fsS -X POST "${{ secrets.API_BASE_URL }}/api/jobs/harvest" \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}"

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { pullListings } from "../jobs/pull-listings";
-import { scoreMatches } from "../jobs/score-matches";
+import { scoreMatches, harvestPending } from "../jobs/score-matches";
+import type { CacheUsage } from "../services/matcher";
 import { HttpError } from "../utils/http";
 
 // Guarded cron endpoints. The external scheduler (GitHub Action / Railway cron)
@@ -45,6 +46,21 @@ router.post("/score", (req, res, next) => {
     requireCron(req.header("x-cron-secret"));
     runDetached("score-matches", scoreMatches);
     res.status(202).json({ ok: true, started: true });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Harvest-only: pull results for a pending score batch, no kick. Cheap enough to
+// run on a tight cron (hourly) so batch results land within the hour instead of
+// waiting for the next daily score. Bounded by the 3-min poll cap (< the ~5-min
+// edge timeout), so it stays synchronous and returns honest counts to the caller.
+router.post("/harvest", async (req, res, next) => {
+  try {
+    requireCron(req.header("x-cron-secret"));
+    const usage: CacheUsage = { cacheCreationInputTokens: 0, cacheReadInputTokens: 0, freshInputTokens: 0 };
+    const summary = await harvestPending(usage);
+    res.json({ ok: true, ...summary });
   } catch (e) {
     next(e);
   }

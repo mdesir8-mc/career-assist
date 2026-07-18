@@ -29,6 +29,44 @@ export interface ScoreSummary {
   usage: CacheUsage;
 }
 
+export interface HarvestSummary {
+  harvested: number;
+  failed: number;
+  stillPending: string | null; // pending batch that hasn't ended yet
+  usage: CacheUsage;
+}
+
+// Harvest the oldest pending score batch, if any. Cheap and kick-free: a no-op
+// (single indexed query) when nothing is pending, so it's safe to run on a tight
+// cron. Idempotent — harvestBatch upserts by listingId and the status flip is a
+// plain update, so racing the daily score's own Phase 1 just duplicates reads.
+// Bounded by the 3-min poll cap, so callers can run it synchronously.
+export async function harvestPending(usage: CacheUsage): Promise<HarvestSummary> {
+  const summary: HarvestSummary = { harvested: 0, failed: 0, stillPending: null, usage };
+
+  const pending = await prisma.batchRun.findFirst({
+    where: { status: "pending", purpose: "score" },
+    orderBy: { createdAt: "asc" },
+  });
+  if (!pending) return summary;
+
+  const state = await pollBatch(pending.batchId, BATCH_POLL_TIMEOUT_MS);
+  if (state.processing_status !== "ended") {
+    // Still processing after the poll budget — leave it pending for the next run.
+    summary.stillPending = pending.batchId;
+    return summary;
+  }
+
+  const h = await harvestBatch(pending.batchId, usage);
+  summary.harvested += h.harvested;
+  summary.failed += h.failed;
+  await prisma.batchRun.update({
+    where: { id: pending.id },
+    data: { status: "ended", endedAt: new Date() },
+  });
+  return summary;
+}
+
 // Cron entrypoint: score listings that don't yet have a Match. Runs after
 // pull-listings. Uses Anthropic's Message Batches API (50% off input+output)
 // with prompt caching baked into each request. One BatchRun row tracks the
@@ -41,26 +79,14 @@ export async function scoreMatches(): Promise<ScoreSummary> {
   const usage: CacheUsage = { cacheCreationInputTokens: 0, cacheReadInputTokens: 0, freshInputTokens: 0 };
   const summary: ScoreSummary = { harvested: 0, failed: 0, kicked: null, stillPending: null, requested: 0, usage };
 
-  // Phase 1 — harvest any pending batch from a prior run.
-  const pending = await prisma.batchRun.findFirst({
-    where: { status: "pending", purpose: "score" },
-    orderBy: { createdAt: "asc" },
-  });
-  if (pending) {
-    const state = await pollBatch(pending.batchId, BATCH_POLL_TIMEOUT_MS);
-    if (state.processing_status === "ended") {
-      const h = await harvestBatch(pending.batchId, usage);
-      summary.harvested += h.harvested;
-      summary.failed += h.failed;
-      await prisma.batchRun.update({
-        where: { id: pending.id },
-        data: { status: "ended", endedAt: new Date() },
-      });
-    } else {
-      // Batch still processing after timeout — punt to the next cron run.
-      summary.stillPending = pending.batchId;
-      return summary;
-    }
+  // Phase 1 — harvest any pending batch from a prior run. If it hasn't ended
+  // yet, punt to the next run rather than kicking a second batch alongside it.
+  const h = await harvestPending(usage);
+  summary.harvested += h.harvested;
+  summary.failed += h.failed;
+  if (h.stillPending) {
+    summary.stillPending = h.stillPending;
+    return summary;
   }
 
   // Phase 2 — kick a new batch for any unscored listings.
