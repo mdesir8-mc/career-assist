@@ -48,6 +48,8 @@ export const useUpdateSkill = () =>
   );
 export const useDeleteSkill = () =>
   useProfileMutation((id: string) => api.delete(`/api/profile/skills/${id}`));
+export const useReorderSkills = () =>
+  useProfileMutation((ids: string[]) => api.put("/api/profile/skills/order", { ids }));
 
 export const useAddBullet = () =>
   useProfileMutation((body: Partial<ExperienceBullet>) => api.post("/api/profile/bullets", body));
@@ -57,6 +59,8 @@ export const useUpdateBullet = () =>
   );
 export const useDeleteBullet = () =>
   useProfileMutation((id: string) => api.delete(`/api/profile/bullets/${id}`));
+export const useReorderBullets = () =>
+  useProfileMutation((ids: string[]) => api.put("/api/profile/bullets/order", { ids }));
 
 export const useAddEducation = () =>
   useProfileMutation((body: Partial<Education>) => api.post("/api/profile/education", body));

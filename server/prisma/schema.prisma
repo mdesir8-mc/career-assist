@@ -36,8 +36,10 @@ model Skill {
   level       String  @default("working") // learning | working | expert
   weight      Float   @default(0.5)
   evidenceUrl String?
+  order       Int     @default(0)
   // embedding  Unsupported("vector(1024)")?  -- set via raw SQL (Voyage voyage-3.5)
   @@index([profileId])
+  @@index([profileId, order])
 }
 
 model ExperienceBullet {
@@ -47,7 +49,9 @@ model ExperienceBullet {
   role      String
   text      String
   tags      String[]
+  order     Int      @default(0)
   @@index([profileId])
+  @@index([profileId, order])
 }
 
 model Education {

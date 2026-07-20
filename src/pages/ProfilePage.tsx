@@ -6,6 +6,8 @@ import {
   useAddBullet,
   useAddLink,
   useAddSkill,
+  useReorderBullets,
+  useReorderSkills,
   useDeleteBullet,
   useDeleteEducation,
   useDeleteLink,
@@ -671,16 +673,19 @@ function Skills({ skills, isSearching }: { skills: Skill[]; isSearching: boolean
   const add = useAddSkill();
   const del = useDeleteSkill();
   const update = useUpdateSkill();
+  const reorder = useReorderSkills();
 
-  const sorted = useMemo(() => {
-    const rank: Record<SkillLevel, number> = { expert: 0, working: 1, learning: 2 };
-    return [...skills].sort(
-      (a, b) =>
-        rank[a.level] - rank[b.level] ||
-        (b.weight ?? 0) - (a.weight ?? 0) ||
-        a.name.localeCompare(b.name),
-    );
-  }, [skills]);
+  // Server returns skills in user-chosen order (asc by `order` column).
+  // Reordering while a search filter is active would mutate the visible slice
+  // of the profile, not the full list — disable it in that case.
+  const moveSkill = (idx: number, delta: -1 | 1) => {
+    if (isSearching) return;
+    const target = idx + delta;
+    if (target < 0 || target >= skills.length) return;
+    const ids = skills.map((s) => s.id);
+    [ids[idx], ids[target]] = [ids[target], ids[idx]];
+    reorder.mutate(ids);
+  };
 
   const submit = () => {
     if (!name) return;
@@ -691,12 +696,16 @@ function Skills({ skills, isSearching }: { skills: Skill[]; isSearching: boolean
   return (
     <div>
       <div className="skills">
-        {sorted.length ? (
-          sorted.map((s, i) => (
+        {skills.length ? (
+          skills.map((s, i) => (
             <SkillRow
               key={s.id}
               skill={s}
               idx={i}
+              canMoveUp={!isSearching && i > 0}
+              canMoveDown={!isSearching && i < skills.length - 1}
+              onMoveUp={() => moveSkill(i, -1)}
+              onMoveDown={() => moveSkill(i, 1)}
               onOpen={() => setEditing(s)}
               onChangeLevel={(lvl) => update.mutate({ id: s.id, level: lvl })}
               onDelete={() => del.mutate(s.id)}
@@ -758,12 +767,20 @@ function Skills({ skills, isSearching }: { skills: Skill[]; isSearching: boolean
 function SkillRow({
   skill,
   idx,
+  canMoveUp,
+  canMoveDown,
+  onMoveUp,
+  onMoveDown,
   onOpen,
   onChangeLevel,
   onDelete,
 }: {
   skill: Skill;
   idx: number;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
   onOpen: () => void;
   onChangeLevel: (lvl: SkillLevel) => void;
   onDelete: () => void;
@@ -784,6 +801,24 @@ function SkillRow({
       }}
       title="Edit details"
     >
+      <span className="skill__reorder" onClick={(e) => e.stopPropagation()}>
+        <button
+          className="skill__reorder-btn"
+          onClick={(e) => { e.stopPropagation(); onMoveUp(); }}
+          disabled={!canMoveUp}
+          aria-label="move skill up"
+        >
+          ▲
+        </button>
+        <button
+          className="skill__reorder-btn"
+          onClick={(e) => { e.stopPropagation(); onMoveDown(); }}
+          disabled={!canMoveDown}
+          aria-label="move skill down"
+        >
+          ▼
+        </button>
+      </span>
       <span className="skill__idx">{(idx + 1).toString().padStart(2, "0")}</span>
       <span className="skill__name">
         <span className="skill__name-btn">{skill.name}</span>
@@ -1470,6 +1505,16 @@ function Bullets({ bullets, isSearching }: { bullets: ExperienceBullet[]; isSear
   const add = useAddBullet();
   const update = useUpdateBullet();
   const del = useDeleteBullet();
+  const reorder = useReorderBullets();
+
+  const moveBullet = (idx: number, delta: -1 | 1) => {
+    if (isSearching) return;
+    const target = idx + delta;
+    if (target < 0 || target >= bullets.length) return;
+    const ids = bullets.map((b) => b.id);
+    [ids[idx], ids[target]] = [ids[target], ids[idx]];
+    reorder.mutate(ids);
+  };
 
   const submit = () => {
     if (!role || !text) return;
@@ -1481,7 +1526,7 @@ function Bullets({ bullets, isSearching }: { bullets: ExperienceBullet[]; isSear
     <div>
       <div className="bullets">
         {bullets.length ? (
-          bullets.map((b) => (
+          bullets.map((b, i) => (
             <article
               key={b.id}
               className="bullet"
@@ -1496,6 +1541,24 @@ function Bullets({ bullets, isSearching }: { bullets: ExperienceBullet[]; isSear
               }}
               title="Edit bullet"
             >
+              <span className="bullet__reorder" onClick={(e) => e.stopPropagation()}>
+                <button
+                  className="bullet__reorder-btn"
+                  onClick={(e) => { e.stopPropagation(); moveBullet(i, -1); }}
+                  disabled={isSearching || i === 0}
+                  aria-label="move bullet up"
+                >
+                  ▲
+                </button>
+                <button
+                  className="bullet__reorder-btn"
+                  onClick={(e) => { e.stopPropagation(); moveBullet(i, 1); }}
+                  disabled={isSearching || i === bullets.length - 1}
+                  aria-label="move bullet down"
+                >
+                  ▼
+                </button>
+              </span>
               <button
                 className="bullet__delete"
                 onClick={(e) => {

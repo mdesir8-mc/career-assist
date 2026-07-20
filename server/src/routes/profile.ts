@@ -8,8 +8,8 @@ const router = Router();
 const LEVELS = new Set(["learning", "working", "expert"]);
 const REMOTE = new Set(["remote", "hybrid", "onsite", "any"]);
 const PROFILE_INCLUDE = {
-  skills: true,
-  bullets: true,
+  skills: { orderBy: { order: "asc" } },
+  bullets: { orderBy: { order: "asc" } },
   education: true,
   links: true,
   preferences: true,
@@ -58,10 +58,32 @@ router.post("/skills", async (req, res, next) => {
     const { name, level, weight, evidenceUrl } = req.body;
     if (!name) throw new HttpError(400, "name required");
     if (level && !LEVELS.has(level)) throw new HttpError(400, "invalid level");
+    const max = await prisma.skill.aggregate({ where: { profileId }, _max: { order: true } });
     const skill = await prisma.skill.create({
-      data: { profileId, name, level, weight, evidenceUrl },
+      data: { profileId, name, level, weight, evidenceUrl, order: (max._max.order ?? -1) + 1 },
     });
     res.status(201).json(skill);
+  } catch (e) {
+    next(e);
+  }
+});
+
+// PUT /api/profile/skills/order — atomic reorder. Body: { ids: string[] } in
+// desired display order. Each id's order is set to its array index. All ids
+// must belong to the single-user profile.
+router.put("/skills/order", async (req, res, next) => {
+  try {
+    const { id: profileId } = await ensureProfile();
+    const ids = req.body?.ids;
+    if (!Array.isArray(ids) || ids.some((x) => typeof x !== "string")) {
+      throw new HttpError(400, "ids must be string[]");
+    }
+    await prisma.$transaction(
+      ids.map((id, i) =>
+        prisma.skill.updateMany({ where: { id, profileId }, data: { order: i } }),
+      ),
+    );
+    res.status(204).end();
   } catch (e) {
     next(e);
   }
@@ -96,10 +118,29 @@ router.post("/bullets", async (req, res, next) => {
     const { id: profileId } = await ensureProfile();
     const { role, text, tags } = req.body;
     if (!role || !text) throw new HttpError(400, "role and text required");
+    const max = await prisma.experienceBullet.aggregate({ where: { profileId }, _max: { order: true } });
     const bullet = await prisma.experienceBullet.create({
-      data: { profileId, role, text, tags: tags ?? [] },
+      data: { profileId, role, text, tags: tags ?? [], order: (max._max.order ?? -1) + 1 },
     });
     res.status(201).json(bullet);
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.put("/bullets/order", async (req, res, next) => {
+  try {
+    const { id: profileId } = await ensureProfile();
+    const ids = req.body?.ids;
+    if (!Array.isArray(ids) || ids.some((x) => typeof x !== "string")) {
+      throw new HttpError(400, "ids must be string[]");
+    }
+    await prisma.$transaction(
+      ids.map((id, i) =>
+        prisma.experienceBullet.updateMany({ where: { id, profileId }, data: { order: i } }),
+      ),
+    );
+    res.status(204).end();
   } catch (e) {
     next(e);
   }
