@@ -2,6 +2,7 @@ import { useState } from "react";
 import OpportunitiesPage from "./pages/OpportunitiesPage";
 import ProfilePage from "./pages/ProfilePage";
 import ResumePage from "./pages/ResumePage";
+import ThemePicker from "./components/ThemePicker";
 
 type View = "profile" | "resume" | "opportunities";
 
@@ -11,6 +12,7 @@ export default function App() {
   return (
     <>
       <nav className="workspace-nav" aria-label="Workspace">
+        <ThemePicker />
         <button
           type="button"
           className="workspace-nav__item"

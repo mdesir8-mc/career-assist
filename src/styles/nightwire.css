@@ -1,0 +1,69 @@
+/* ==========================================================================
+   Career Assist — "Nightwire"
+   Systems console after hours. Near-black glass, amber signal, cyan confirm.
+   ========================================================================== */
+
+:root[data-theme="nightwire"] {
+  /* Panel & signal */
+  --paper: #0a0e0d;
+  --paper-2: #121917;
+  --paper-3: #192220;
+  --paper-rgb: 10, 14, 13;
+  --ink: #e9f2ec;
+  --ink-2: #b7c5bf;
+  --ink-3: #7d8f88;
+  --ink-4: #4c5a55;
+
+  /* Accents — amber signal, cyan confirm, gold tag, periwinkle info */
+  --vermilion: #ffb84d;
+  --vermilion-2: #e0982b;
+  --vermilion-rgb: 255, 184, 77;
+  --pine: #5eead4;
+  --pine-2: #2dd4bf;
+  --pine-rgb: 94, 234, 212;
+  --mustard: #ffd166;
+  --lapis: #7aa2ff;
+
+  /* Structural */
+  --shadow-rgb: 0, 0, 0;
+  --sheen-rgb: 255, 255, 255;
+  --rule: rgba(233, 242, 236, 0.14);
+  --rule-strong: rgba(233, 242, 236, 0.3);
+  --field: rgba(233, 242, 236, 0.045);
+  --field-focus: rgba(255, 184, 77, 0.1);
+
+  /* Typography scale */
+  --serif-display: "Unbounded", "Arial Black", sans-serif;
+  --serif-body: "IBM Plex Sans", "Helvetica Neue", sans-serif;
+  --mono: "IBM Plex Mono", "Menlo", monospace;
+
+  /* Grain + vignette tuning */
+  --grain-opacity: 0.22;
+  --vignette-a: rgba(255, 184, 77, 0.09);
+  --vignette-b: rgba(94, 234, 212, 0.08);
+}
+
+/* Nightwire skews its display type upright — the archival italic-em treatment
+   reads wrong against a geometric sans, so drop the slant per-theme. */
+:root[data-theme="nightwire"] .masthead__title em,
+:root[data-theme="nightwire"] .sec__title em {
+  font-style: normal;
+}
+
+:root[data-theme="nightwire"] .identity__headline {
+  font-style: normal;
+}
+
+/* Faint scanline overlay, layered above the shared grain in body::before */
+:root[data-theme="nightwire"] body::after {
+  background:
+    radial-gradient(1200px 700px at 85% -10%, var(--vignette-a), transparent 60%),
+    radial-gradient(900px 600px at -10% 110%, var(--vignette-b), transparent 60%),
+    repeating-linear-gradient(
+      180deg,
+      rgba(233, 242, 236, 0.025) 0px,
+      rgba(233, 242, 236, 0.025) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+}

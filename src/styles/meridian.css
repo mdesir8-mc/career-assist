@@ -1,0 +1,50 @@
+/* ==========================================================================
+   Career Assist — "Meridian"
+   Clean line, precise air. Cool porcelain, coral mark, sage confirm.
+   ========================================================================== */
+
+:root[data-theme="meridian"] {
+  /* Porcelain & ink */
+  --paper: #f2f0f5;
+  --paper-2: #e8e4ee;
+  --paper-3: #dbd5e6;
+  --paper-rgb: 242, 240, 245;
+  --ink: #1f2430;
+  --ink-2: #454b5c;
+  --ink-3: #6c7180;
+  --ink-4: #9a9fac;
+
+  /* Accents — coral mark, sage confirm, gold tag, periwinkle info */
+  --vermilion: #e8623d;
+  --vermilion-2: #c94f2d;
+  --vermilion-rgb: 232, 98, 61;
+  --pine: #4f7d6b;
+  --pine-2: #375a4c;
+  --pine-rgb: 79, 125, 107;
+  --mustard: #d9a441;
+  --lapis: #6f7bd1;
+
+  /* Structural */
+  --shadow-rgb: 31, 36, 48;
+  --sheen-rgb: 255, 255, 255;
+  --rule: rgba(31, 36, 48, 0.12);
+  --rule-strong: rgba(31, 36, 48, 0.26);
+  --field: rgba(31, 36, 48, 0.035);
+  --field-focus: rgba(232, 98, 61, 0.08);
+
+  /* Typography scale */
+  --serif-display: "Instrument Serif", "Times New Roman", serif;
+  --serif-body: "Manrope", "Helvetica Neue", sans-serif;
+  --mono: "JetBrains Mono", "Menlo", monospace;
+
+  /* Grain + vignette tuning — airy, almost no texture */
+  --grain-opacity: 0.12;
+  --vignette-a: rgba(232, 98, 61, 0.05);
+  --vignette-b: rgba(79, 125, 107, 0.06);
+}
+
+/* Meridian's display face is a thin serif at light weight already —
+   the archival drop-cap trick reads heavy against it, so tone it down. */
+:root[data-theme="meridian"] .identity__summary::first-letter {
+  font-size: 2.6em;
+}
