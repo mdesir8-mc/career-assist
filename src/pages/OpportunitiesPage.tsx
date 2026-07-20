@@ -93,7 +93,7 @@ export default function OpportunitiesPage() {
             Drafted actions · <b>{(actions.data?.length ?? 0).toString().padStart(2, "0")}</b>
           </span>
           <span>
-            Source · <b>Ashby</b>
+            Sources · <b>{new Set((listings.data ?? []).map((l) => l.source)).size.toString().padStart(2, "0")}</b>
           </span>
         </div>
       </header>
