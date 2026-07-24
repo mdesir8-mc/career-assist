@@ -15,7 +15,7 @@ export interface CacheUsage {
   freshInputTokens: number;
 }
 
-const SYSTEM = [
+export const SYSTEM = [
   "You are a career matcher. Given a candidate profile and a job description,",
   "score three axes, each 0-100:",
   "- fit: can they do this job today? (skills they already have ∩ requirements)",
@@ -48,6 +48,13 @@ export function parseScoreMessage(msg: Anthropic.Message): Score {
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
     .map((b) => b.text)
     .join("");
+  return parseScoreText(text);
+}
+
+// Parse a raw model text response (any provider) into a validated Score. Shared
+// by the Anthropic path and any OpenAI-compatible path — extractJson tolerates a
+// stray ```json fence or prose, validate clamps/coerces the axes.
+export function parseScoreText(text: string): Score {
   return validate(JSON.parse(extractJson(text)));
 }
 
