@@ -8,6 +8,7 @@
     "start": "node dist/src/index.js",
     "job:pull": "node dist/src/jobs/pull-listings.js",
     "job:score": "node dist/src/jobs/score-matches.js",
+    "job:eval": "tsx src/jobs/eval-scorers.ts",
     "test": "vitest run",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate deploy"
