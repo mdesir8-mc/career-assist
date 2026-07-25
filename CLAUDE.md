@@ -3,7 +3,7 @@
 Personal career agent. See [docs/technical-design.md](docs/technical-design.md).
 
 **Start here:** read [MEMORY.md](MEMORY.md) for current state, decisions, dev setup,
-and the next task (build order step 3: ingest one Ashby board).
+and the current next task.
 
 ## release automation
 
