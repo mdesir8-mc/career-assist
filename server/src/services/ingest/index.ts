@@ -17,7 +17,9 @@ import { workableAdapter } from "./workable";
 // Direct ATS adapters read their own board env; aggregators read query/key env.
 export type ListingTier = 1 | 2 | 3;
 
-export type RawListing = Omit<Listing, "id" | "pulledAt"> & {
+// missedPulls is DB-managed (defaults to 0, bumped/reset by the pull job), so
+// adapters never set it — omit it alongside the other server-owned fields.
+export type RawListing = Omit<Listing, "id" | "pulledAt" | "missedPulls"> & {
   extId: string;
   jdText: string;
   fingerprint: string;

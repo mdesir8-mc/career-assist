@@ -53,6 +53,9 @@ export interface Listing {
   url: string;
   location?: string;
   pulledAt: string;
+  // Consecutive source pulls in which this listing wasn't re-seen. 0 = fresh.
+  // Higher = likely filled/removed. Drives the staleness dot in the feed.
+  missedPulls: number;
 }
 
 export interface Match {

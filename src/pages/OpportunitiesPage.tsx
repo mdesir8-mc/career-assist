@@ -255,6 +255,23 @@ function MatchList({
   );
 }
 
+// A listing is flagged stale once its source has run this many consecutive pulls
+// without re-seeing it — a strong signal the posting was filled or pulled down.
+const STALE_THRESHOLD = 2;
+
+function StaleDot({ missedPulls }: { missedPulls: number }) {
+  if (missedPulls < STALE_THRESHOLD) return null;
+  return (
+    <span
+      className="stale-dot"
+      title={`Not re-seen in ${missedPulls} pulls — likely filled or removed`}
+      aria-label={`stale: missed ${missedPulls} pulls`}
+    >
+      ● stale
+    </span>
+  );
+}
+
 function MatchCard({
   match,
   actions,
@@ -275,6 +292,7 @@ function MatchCard({
           <p className="match-card__meta">
             {match.listing.company}
             {match.listing.location ? ` · ${match.listing.location}` : ""}
+            <StaleDot missedPulls={match.listing.missedPulls} />
           </p>
         </div>
         <a className="match-card__link" href={match.listing.url} target="_blank" rel="noreferrer">
@@ -352,6 +370,7 @@ function ListingCard({
           <p className="match-card__meta">
             {listing.company}
             {listing.location ? ` · ${listing.location}` : ""} · {DATE_FORMAT.format(new Date(listing.pulledAt))}
+            <StaleDot missedPulls={listing.missedPulls} />
           </p>
         </div>
         <div className="match-card__tools">

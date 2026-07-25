@@ -112,6 +112,10 @@ model Listing {
   canonicalUrl String?  @unique
   tier         Int      @default(3)
   firstSeenAt  DateTime @default(now())
+  // Consecutive pulls of this listing's source in which it was NOT re-seen.
+  // 0 = seen in the most recent pull of its source. Bumped only when the source
+  // actually returned rows, so a silent-skipped source never marks its rows stale.
+  missedPulls  Int      @default(0)
   // embedding Unsupported("vector(1024)")?  -- set via raw SQL (Voyage voyage-3.5)
   match        Match?
   actions      Action[]

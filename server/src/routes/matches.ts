@@ -20,7 +20,7 @@ router.get("/", async (_req, res, next) => {
           select: {
             id: true, source: true, extId: true, title: true, company: true, url: true,
             location: true, tier: true, fingerprint: true, canonicalUrl: true,
-            firstSeenAt: true, pulledAt: true,
+            firstSeenAt: true, pulledAt: true, missedPulls: true,
           },
         },
       },

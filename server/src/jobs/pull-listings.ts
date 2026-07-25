@@ -7,15 +7,32 @@ import { chunkForEmbedding, embedBatch, toVectorLiteral } from "../services/embe
 // Run daily. Idempotent via the (source, extId) unique constraint.
 export async function pullListings() {
   let upserted = 0;
+  let staled = 0;
   for (const adapter of adapters) {
     const raw = await adapter.fetchAll();
     for (const r of raw) {
       if (await upsertOne(r)) upserted++;
     }
+    staled += await markStale(adapter.source, raw);
   }
 
   const embedded = await embedPending();
-  return { upserted, embedded };
+  return { upserted, embedded, staled };
+}
+
+// Increment missedPulls for rows of this source that ran but weren't returned,
+// so a filled/removed posting accrues a staleness signal. Skip entirely when the
+// source returned nothing — an empty fetch can't be distinguished from a
+// silent-skipped (unconfigured) source, and we don't want to falsely age its rows.
+// Re-seen rows are reset to missedPulls = 0 inside upsertOne.
+async function markStale(source: string, raw: RawListing[]): Promise<number> {
+  if (raw.length === 0) return 0;
+  const seenExtIds = raw.map((r) => r.extId);
+  const res = await prisma.listing.updateMany({
+    where: { source, extId: { notIn: seenExtIds } },
+    data: { missedPulls: { increment: 1 } },
+  });
+  return res.count;
 }
 
 async function upsertOne(raw: RawListing): Promise<boolean> {
@@ -25,7 +42,7 @@ async function upsertOne(raw: RawListing): Promise<boolean> {
   if (existingSourceRow) {
     await prisma.listing.update({
       where: { id: existingSourceRow.id },
-      data: { pulledAt: new Date() },
+      data: { pulledAt: new Date(), missedPulls: 0 },
     });
     return true;
   }
@@ -67,6 +84,7 @@ async function replaceIfBetterTier(id: string, existingTier: number, raw: RawLis
       canonicalUrl: raw.canonicalUrl,
       tier: raw.tier,
       pulledAt: new Date(),
+      missedPulls: 0,
     },
   });
   return true;

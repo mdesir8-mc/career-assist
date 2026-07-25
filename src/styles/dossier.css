@@ -1711,6 +1711,17 @@ body::after {
   color: var(--ink-3);
 }
 
+.stale-dot {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--vermilion);
+  border-radius: 2px;
+  color: var(--vermilion);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+}
+
 .match-card__link,
 .listing-stamp {
   font-family: var(--mono);
