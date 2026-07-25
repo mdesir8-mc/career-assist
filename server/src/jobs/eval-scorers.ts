@@ -20,12 +20,24 @@ import { prisma } from "../lib/prisma";
 //
 // Run:  cd server && npx tsx src/jobs/eval-scorers.ts
 // Env:
-//   EVAL_N            listings to score (default 20)
-//   EVAL_BASE_URL     OpenAI-compatible base (default DeepInfra)
-//   EVAL_MODEL        open model id (default Llama 3.3 70B on DeepInfra)
-//   EVAL_API_KEY      key for the open provider (required)
-//   EVAL_CONCURRENCY  parallel requests per model (default 6)
-//   EVAL_OUT          full-JSON dump path (default scratch file)
+//   EVAL_N                listings to score (default 20)
+//   EVAL_BASE_URL         OpenAI-compatible base (default DeepInfra)
+//   EVAL_MODEL            open model id (default Llama 3.3 70B on DeepInfra)
+//   EVAL_API_KEY          key for the open provider (required)
+//   EVAL_CONCURRENCY      parallel requests per model (default 6)
+//   EVAL_OUT              full-JSON dump path (default scratch file)
+//   EVAL_SAMPLE           "range" = spread across the existing Sonnet fit range
+//                         (top N/2 + bottom N/2 with a Match); else most-recent N
+//   EVAL_OPEN_MAX_TOKENS  open-side token budget (default = matcher's 1536; raise
+//                         for reasoning models that emit hidden thinking tokens)
+//   EVAL_REASONING_EFFORT gpt-oss/reasoning effort low|medium|high (only sent when set)
+//   EVAL_CALIBRATE        "1" appends conservative scoring anchors to B's system
+//                         prompt (A/Sonnet baseline untouched)
+//
+// Findings (2026-07-25, gpt-oss-120b on Together): calibration anchors fixed the
+// open model's low-end inflation (bad matches scored high) but over-suppressed
+// stretch on genuine matches — net ranking signal still degraded. Lever closed;
+// stayed on Sonnet. Re-run this harness when a cheaper strong model lands.
 
 const N = Number(process.env.EVAL_N ?? 20);
 const BASE_URL = process.env.EVAL_BASE_URL ?? "https://api.deepinfra.com/v1/openai";
@@ -33,14 +45,46 @@ const OPEN_MODEL = process.env.EVAL_MODEL ?? "meta-llama/Llama-3.3-70B-Instruct"
 const OPEN_KEY = process.env.EVAL_API_KEY ?? "";
 const CONCURRENCY = Number(process.env.EVAL_CONCURRENCY ?? 6);
 const OUT = process.env.EVAL_OUT ?? "/tmp/eval-scorers.json";
+// Open-side token budget. Reasoning models (gpt-oss, R1) spend output tokens on
+// hidden thinking before the JSON, so the matcher's 1536 cap can truncate them —
+// override higher for those.
+const OPEN_MAX_TOKENS = Number(process.env.EVAL_OPEN_MAX_TOKENS ?? MATCHER_MAX_TOKENS);
+// Reasoning-model effort (gpt-oss: low|medium|high). Only sent when set; lower =
+// less hidden thinking = fewer truncated-JSON fails, faster, cheaper.
+const REASONING_EFFORT = process.env.EVAL_REASONING_EFFORT || "";
+// When set, append calibration anchors to the OPEN-side system prompt only (A/
+// Sonnet baseline stays on the untouched SYSTEM). Open models tune optimistic on
+// this task — anchor them to score bad matches near zero.
+const CALIBRATE = process.env.EVAL_CALIBRATE === "1";
+
+const CALIBRATION = [
+  "\n\nCALIBRATION — score conservatively. Most job postings are NOT a fit for this",
+  "candidate; the default for an unrelated role is low, not middling.",
+  "- fit: only skills the profile explicitly shows. No overlap → fit < 10.",
+  "- stretch: reserve > 50 for roles that build DIRECTLY on skills the profile",
+  "  already has. An unrelated domain (e.g. a data-science student vs a federal HR,",
+  "  budget, or supervisory role) is stretch < 15, even if the role sounds senior.",
+  "- odds: factor eligibility gates (clearance, internal-only, membership,",
+  "  onsite-outside-preference). Any hard gate the candidate fails → odds < 10.",
+  "Do not award points for vague 'transferable skills'.",
+].join("\n");
 
 // Rough public list prices ($ per 1M tokens), input/output. Batch API halves the
 // Anthropic side in prod; here we score direct (no batch), so these are the
 // undiscounted rates — the open-model gap only widens under batching.
 const PRICE: Record<string, { in: number; out: number }> = {
   "claude-sonnet-5": { in: 3, out: 15 },
+  // DeepInfra
   "meta-llama/Llama-3.3-70B-Instruct": { in: 0.23, out: 0.4 },
   "Qwen/Qwen2.5-72B-Instruct": { in: 0.35, out: 0.4 },
+  // Together (Turbo variants)
+  "meta-llama/Llama-3.3-70B-Instruct-Turbo": { in: 0.88, out: 0.88 },
+  "Qwen/Qwen2.5-72B-Instruct-Turbo": { in: 1.2, out: 1.2 },
+  // Together — reasoning + flagship
+  "openai/gpt-oss-120b": { in: 0.15, out: 0.6 },
+  "openai/gpt-oss-20b": { in: 0.05, out: 0.2 },
+  "deepseek-ai/DeepSeek-V4-Pro": { in: 1.74, out: 3.48 },
+  "moonshotai/Kimi-K2.6": { in: 1.2, out: 4.5 },
 };
 
 interface Row {
@@ -92,11 +136,12 @@ async function scoreOpen(profile: string, jd: string, usage: Usage): Promise<Sco
     headers: { "content-type": "application/json", authorization: `Bearer ${OPEN_KEY}` },
     body: JSON.stringify({
       model: OPEN_MODEL,
-      max_tokens: MATCHER_MAX_TOKENS,
+      max_tokens: OPEN_MAX_TOKENS,
       temperature: 0,
       response_format: { type: "json_object" },
+      ...(REASONING_EFFORT ? { reasoning_effort: REASONING_EFFORT } : {}),
       messages: [
-        { role: "system", content: `${SYSTEM}\n\nPROFILE:\n${profile}` },
+        { role: "system", content: `${SYSTEM}${CALIBRATE ? CALIBRATION : ""}\n\nPROFILE:\n${profile}` },
         { role: "user", content: `JOB:\n${jd}` },
       ],
     }),
@@ -131,15 +176,43 @@ async function main() {
   if (!profile) throw new Error("no profile — seed one first");
   const summary = buildProfileSummary(profile);
 
-  const listings = await prisma.listing.findMany({
-    where: { jdText: { not: "" } },
-    orderBy: { pulledAt: "desc" },
-    take: N,
-    select: { id: true, title: true, jdText: true },
-  });
+  // Sample selection. Default = most-recent N. EVAL_SAMPLE=range pulls a spread
+  // across the existing Sonnet fit range (top N/2 + bottom N/2 among listings
+  // that already have a Match) so the eval tests discrimination end-to-end — does
+  // B keep genuine matches HIGH, not just push bad ones low?
+  let listings: { id: string; title: string; jdText: string }[];
+  if (process.env.EVAL_SAMPLE === "range") {
+    const half = Math.max(1, Math.floor(N / 2));
+    const top = await prisma.listing.findMany({
+      where: { jdText: { not: "" }, match: { isNot: null } },
+      orderBy: { match: { fit: "desc" } },
+      take: half,
+      select: { id: true, title: true, jdText: true },
+    });
+    const bottom = await prisma.listing.findMany({
+      where: { jdText: { not: "" }, match: { isNot: null } },
+      orderBy: { match: { fit: "asc" } },
+      take: half,
+      select: { id: true, title: true, jdText: true },
+    });
+    // Dedup by id in case top/bottom overlap on a tiny match set.
+    const seen = new Set<string>();
+    listings = [...top, ...bottom].filter((l) => !seen.has(l.id) && seen.add(l.id));
+  } else {
+    listings = await prisma.listing.findMany({
+      where: { jdText: { not: "" } },
+      orderBy: { pulledAt: "desc" },
+      take: N,
+      select: { id: true, title: true, jdText: true },
+    });
+  }
   if (listings.length === 0) throw new Error("no listings with jdText");
 
-  console.log(`Scoring ${listings.length} listings — A=${MATCHER_MODEL}  B=${OPEN_MODEL}\n`);
+  console.log(
+    `Scoring ${listings.length} listings — A=${MATCHER_MODEL}  B=${OPEN_MODEL}` +
+      `${REASONING_EFFORT ? `  effort=${REASONING_EFFORT}` : ""}` +
+      `${CALIBRATE ? "  +calibration" : ""}  maxTok=${OPEN_MAX_TOKENS}\n`,
+  );
 
   const usageA: Usage = { inTok: 0, outTok: 0, ms: 0, fails: 0 };
   const usageB: Usage = { inTok: 0, outTok: 0, ms: 0, fails: 0 };
