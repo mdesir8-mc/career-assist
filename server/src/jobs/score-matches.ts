@@ -153,6 +153,47 @@ async function pollBatch(batchId: string, timeoutMs: number): Promise<Anthropic.
   return b;
 }
 
+// Profile summary is stable within a process run; memoize so a burst of retries
+// in one harvest doesn't re-query + rebuild it each time.
+let cachedSummary: string | null = null;
+async function profileSummary(): Promise<string | null> {
+  if (cachedSummary) return cachedSummary;
+  const profile = await prisma.profile.findFirst({
+    include: { skills: true, bullets: true, education: true, links: true, preferences: true },
+  });
+  if (!profile) return null;
+  cachedSummary = buildProfileSummary(profile);
+  return cachedSummary;
+}
+
+// One-shot direct (non-batch) rescore for a listing whose batch result failed to
+// parse. A batch entry can't be re-run in place, so rather than leave the listing
+// unscored until the next cron's prefilter happens to re-pick it, pay for a single
+// un-batched call now. Parse fails are rare (~1-2%), so the lost batch discount is
+// negligible. Returns true if it scored + persisted.
+async function retryScoreDirect(listingId: string, usage: CacheUsage): Promise<boolean> {
+  try {
+    const listing = await prisma.listing.findUnique({
+      where: { id: listingId },
+      select: { jdText: true },
+    });
+    const summary = await profileSummary();
+    if (!listing?.jdText || !summary) return false;
+    const msg = await anthropic.messages.create(buildScoreMessageParams(summary, listing.jdText));
+    accumulateCacheUsage(usage, msg);
+    const score = parseScoreMessage(msg);
+    await prisma.match.upsert({
+      where: { listingId },
+      create: { listingId, ...score },
+      update: score,
+    });
+    return true;
+  } catch (e) {
+    console.error(`retry rescore failed ${listingId}:`, (e as Error).message);
+    return false;
+  }
+}
+
 async function harvestBatch(batchId: string, usage: CacheUsage): Promise<{ harvested: number; failed: number }> {
   let harvested = 0;
   let failed = 0;
@@ -175,8 +216,15 @@ async function harvestBatch(batchId: string, usage: CacheUsage): Promise<{ harve
       });
       harvested++;
     } catch (e) {
-      failed++;
       console.error(`harvest parse failed ${entry.custom_id}:`, (e as Error).message);
+      // One retry via a direct call before giving up — resolves the failure this
+      // run instead of waiting for the next cron to re-pick the listing.
+      if (await retryScoreDirect(entry.custom_id, usage)) {
+        console.error(`harvest retry rescored ${entry.custom_id}`);
+        harvested++;
+      } else {
+        failed++;
+      }
     }
   }
   return { harvested, failed };
